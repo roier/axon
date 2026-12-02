@@ -9,10 +9,16 @@
 	--axon-ink: #1E120D;
 	--axon-ink-soft: #59463D;
 	--axon-muted: #7B6558;
+	--axon-grid: #FE5226;
+	--axon-grid-opacity: 0.17;
+	--axon-dot-opacity: 0.11;
+	--axon-prism-stroke: #1E120D;
 	--axon-border: rgba(30, 18, 13, 0.22);
 	--axon-border-strong: #1E120D;
+	--axon-header-border: rgba(30, 18, 13, 0.14);
 	--axon-accent: #FE5226;
 	--axon-accent-contrast: #FFF9D9;
+	--axon-shadow: rgba(30, 18, 13, 0.22);
 	--axon-success: #146C3E;
 	--axon-success-bg: #E2F7EC;
 	--axon-success-border: rgba(20, 108, 62, 0.38);
@@ -29,6 +35,11 @@
 	--axon-shadow-card: 0 6px 20px rgba(30, 18, 13, 0.12);
 	--axon-font-sans: "Instrument Sans", "DM Sans", "Avenir Next", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 	--axon-font-mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	--axon-drop-duration: 420ms;
+	--axon-drop-distance: 22px;
+	--axon-easing: cubic-bezier(0.16, 1, 0.3, 1);
+	--axon-pipe-speed: 1.4s;
+	--axon-spotlight-dim: 0.24;
 
 	width: 100%;
 	max-width: 100%;
@@ -40,6 +51,78 @@
 	font-family: var(--axon-font-sans);
 	color: var(--axon-ink);
 	-webkit-font-smoothing: antialiased;
+}
+
+/* Built-In Theme Presets */
+
+.axon-root[data-theme="dark"] {
+	--axon-paper: #12151C;
+	--axon-surface: #1A1F2B;
+	--axon-surface-muted: #252C3D;
+	--axon-ink: #F1F5F9;
+	--axon-ink-soft: #9AA6B8;
+	--axon-muted: #9AA6B8;
+	--axon-grid: #60A5FA;
+	--axon-grid-opacity: 0.18;
+	--axon-dot-opacity: 0.16;
+	--axon-prism-stroke: #CBD5E1;
+	--axon-border: rgba(241, 245, 249, 0.18);
+	--axon-border-strong: rgba(241, 245, 249, 0.42);
+	--axon-header-border: rgba(241, 245, 249, 0.12);
+	--axon-accent: #FF6B4A;
+	--axon-accent-contrast: #12151C;
+	--axon-shadow: rgba(2, 4, 10, 0.62);
+	--axon-shadow-card: 0 10px 28px rgba(2, 4, 10, 0.56);
+	--axon-success: #4ADE80;
+	--axon-success-bg: rgba(34, 197, 94, 0.14);
+	--axon-success-border: rgba(74, 222, 128, 0.36);
+	--axon-warn: #FBBF24;
+	--axon-warn-bg: rgba(245, 158, 11, 0.14);
+	--axon-warn-border: rgba(251, 191, 36, 0.38);
+	--axon-danger: #F87171;
+	--axon-danger-bg: rgba(239, 68, 68, 0.16);
+	--axon-danger-border: rgba(248, 113, 113, 0.42);
+}
+
+.axon-root[data-theme="print"] {
+	--axon-paper: #FFFFFF;
+	--axon-surface: #F6F6F6;
+	--axon-surface-muted: #EAEAEA;
+	--axon-ink: #111111;
+	--axon-ink-soft: #4A4A4A;
+	--axon-muted: #4A4A4A;
+	--axon-grid: #111111;
+	--axon-grid-opacity: 0.12;
+	--axon-dot-opacity: 0.1;
+	--axon-prism-stroke: #111111;
+	--axon-border: rgba(17, 17, 17, 0.24);
+	--axon-border-strong: #111111;
+	--axon-header-border: rgba(17, 17, 17, 0.16);
+	--axon-accent: #111111;
+	--axon-accent-contrast: #FFFFFF;
+	--axon-shadow: rgba(17, 17, 17, 0.14);
+	--axon-shadow-card: 0 4px 14px rgba(17, 17, 17, 0.1);
+	--axon-success: #111111;
+	--axon-success-bg: #F1F1F1;
+	--axon-success-border: rgba(17, 17, 17, 0.32);
+	--axon-warn: #111111;
+	--axon-warn-bg: #EDEDED;
+	--axon-warn-border: rgba(17, 17, 17, 0.36);
+	--axon-danger: #111111;
+	--axon-danger-bg: #E8E8E8;
+	--axon-danger-border: rgba(17, 17, 17, 0.48);
+}
+
+.axon-root[data-theme="print"] .axon-svg {
+	filter: grayscale(1) contrast(1.08);
+}
+
+.axon-grid-line {
+	opacity: var(--axon-grid-opacity, 0.17);
+}
+
+.axon-grid-dot {
+	opacity: var(--axon-dot-opacity, 0.11);
 }
 
 .axon-root *,
@@ -97,7 +180,9 @@
 	z-index: 0;
 	pointer-events: none;
 	transform: translate3d(calc(var(--axon-stage-index, 0) * 100%), 0, 0);
-	transition: transform 0.36s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.24s ease;
+	transition:
+		transform calc(var(--axon-drop-duration, 420ms) * 0.85) var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1)),
+		background-color 0.24s ease;
 }
 
 .axon-step-slider[data-tone="danger"] {
@@ -217,7 +302,7 @@
 	flex-wrap: wrap;
 	padding: 10px 14px;
 	background-color: var(--axon-paper);
-	border-bottom: 1px solid rgba(30, 18, 13, 0.14);
+	border-bottom: 1px solid var(--axon-header-border, rgba(30, 18, 13, 0.14));
 }
 
 .axon-header-titles {
@@ -349,7 +434,7 @@
 
 .axon-zoom-group {
 	transform-origin: 0px 0px;
-	transition: transform 0.44s cubic-bezier(0.16, 1, 0.3, 1);
+	transition: transform var(--axon-drop-duration, 420ms) var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 .axon-zoom-group[data-dragging="true"] {
@@ -360,14 +445,14 @@
 
 .axon-node-shell {
 	transition:
-		opacity 0.38s ease,
-		filter 0.38s ease,
-		transform 0.62s cubic-bezier(0.16, 1, 0.3, 1);
+		opacity 0.34s ease,
+		filter 0.34s ease,
+		transform var(--axon-drop-duration, 420ms) var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 .axon-node-shell[data-status="hidden"] {
 	opacity: 0;
-	transform: translate3d(0, -48px, 0);
+	transform: translate3d(0, calc(var(--axon-drop-distance, 22px) * -1), 0);
 	pointer-events: none;
 }
 
@@ -393,7 +478,7 @@
 }
 
 .axon-node-enter {
-	animation: axonNodeDropIn 0.56s cubic-bezier(0.16, 1, 0.3, 1) both;
+	animation: axonNodeDropIn var(--axon-drop-duration, 420ms) var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1)) both;
 	animation-delay: var(--axon-enter-delay, 0ms);
 }
 
@@ -412,7 +497,7 @@
 }
 
 .axon-spotlight[data-dimmed="true"] {
-	opacity: 0.22;
+	opacity: var(--axon-spotlight-dim, 0.24);
 }
 
 .axon-face {
@@ -435,7 +520,7 @@
 }
 
 .axon-pipe-group[data-dimmed="true"] {
-	opacity: 0.16;
+	opacity: calc(var(--axon-spotlight-dim, 0.24) * 0.72);
 }
 
 .axon-pipe-track {
@@ -453,17 +538,17 @@
 
 .axon-pipe-stream[data-kind="flow"][data-animated="true"] {
 	stroke-dasharray: 8 8;
-	animation: axonPacketFlow 0.96s linear infinite;
+	animation: axonPacketFlow var(--axon-pipe-speed, 1.4s) linear infinite;
 }
 
 .axon-pipe-stream[data-kind="sync"][data-animated="true"] {
 	stroke-dasharray: 6 10;
-	animation: axonPacketFlow 1.6s linear infinite;
+	animation: axonPacketFlow calc(var(--axon-pipe-speed, 1.4s) * 1.45) linear infinite;
 }
 
 .axon-pipe-stream[data-kind="redirect"][data-animated="true"] {
 	stroke-dasharray: 3 7;
-	animation: axonPacketFlow 1.2s linear infinite;
+	animation: axonPacketFlow calc(var(--axon-pipe-speed, 1.4s) * 1.15) linear infinite;
 }
 
 .axon-pipe-stream[data-animated="false"] {
@@ -488,7 +573,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
-	animation: axonInspectorReveal 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+	animation: axonInspectorReveal 0.22s var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1)) both;
 }
 
 .axon-inspector[data-pinned="false"] {
@@ -623,7 +708,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
-	animation: axonInspectorReveal 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+	animation: axonInspectorReveal 0.28s var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1)) both;
 }
 
 .axon-narrative-headline {
@@ -769,7 +854,7 @@
 @keyframes axonNodeDropIn {
 	0% {
 		opacity: 0;
-		transform: translate3d(0, -40px, 0);
+		transform: translate3d(0, calc(var(--axon-drop-distance, 22px) * -1), 0);
 	}
 	100% {
 		opacity: 1;
@@ -820,7 +905,28 @@
 	}
 }
 
-/* Respect prefers-reduced-motion per rule */
+/* Respect disabled motion (`animation={{ enabled: false }}` or `preset: "none"`) and prefers-reduced-motion */
+
+.axon-root[data-motion="off"] .axon-step-slider,
+.axon-root[data-motion="off"] .axon-step-btn,
+.axon-root[data-motion="off"] .axon-nav-btn,
+.axon-root[data-motion="off"] .axon-zoom-btn,
+.axon-root[data-motion="off"] .axon-zoom-readout,
+.axon-root[data-motion="off"] .axon-zoom-group,
+.axon-root[data-motion="off"] .axon-node-shell,
+.axon-root[data-motion="off"] .axon-spotlight,
+.axon-root[data-motion="off"] .axon-face,
+.axon-root[data-motion="off"] .axon-pipe-group,
+.axon-root[data-motion="off"] .axon-pipe-stream {
+	transition: none;
+}
+
+.axon-root[data-motion="off"] .axon-node-enter,
+.axon-root[data-motion="off"] .axon-pipe-stream,
+.axon-root[data-motion="off"] .axon-inspector,
+.axon-root[data-motion="off"] .axon-narrative-body {
+	animation: none;
+}
 
 @media (prefers-reduced-motion: reduce) {
 	.axon-step-slider,

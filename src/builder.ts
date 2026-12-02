@@ -1,0 +1,357 @@
+import { parseAxonSpec } from "./parser.js";
+import type {
+	AxonAnimationConfig,
+	AxonNode,
+	AxonPipe,
+	AxonSpec,
+	AxonStage,
+	AxonStageMetric,
+	AxonTheme,
+	AxonViewBox,
+	BuiltInPaletteName,
+	RisographPalette,
+} from "./types.js";
+
+/**
+ * Top-level metadata accepted by `createAxonBuilder().meta(...)`.
+ */
+export interface AxonBuilderMeta {
+	/** Architecture map title */
+	title: string;
+	/** Optional subtitle displayed in the header bar */
+	subtitle?: string;
+	/** Optional SVG viewBox override (auto-computed cleanly from nodes if omitted) */
+	viewBox?: AxonViewBox;
+	/** Optional visual theme preset ("light" | "dark" | "print") or custom token overrides */
+	theme?: AxonTheme;
+	/** Optional animation preset and timing overrides */
+	animation?: AxonAnimationConfig;
+}
+
+/**
+ * Strongly-typed node input constrained to registered palettes.
+ */
+export interface AxonNodeInput<
+	TId extends string = string,
+	TPaletteName extends string = BuiltInPaletteName,
+> extends Omit<AxonNode, "id" | "palette" | "metrics"> {
+	readonly id: TId;
+	readonly palette: NoInfer<TPaletteName>;
+	readonly metrics?: Readonly<Record<string, string>>;
+}
+
+/**
+ * Strongly-typed pipe input whose `from` and `to` endpoints only accept registered node IDs.
+ */
+export interface AxonPipeInput<
+	TId extends string = string,
+	TNodeId extends string = string,
+> extends Omit<AxonPipe, "id" | "from" | "to"> {
+	readonly id: TId;
+	readonly from: NoInfer<TNodeId>;
+	readonly to: NoInfer<TNodeId>;
+}
+
+/**
+ * Strongly-typed stage input whose node and pipe arrays only accept registered IDs.
+ */
+export interface AxonStageInput<
+	TId extends string = string,
+	TNodeId extends string = string,
+	TPipeId extends string = string,
+> extends Omit<
+		AxonStage,
+		| "id"
+		| "activeNodes"
+		| "standbyNodes"
+		| "dangerNodes"
+		| "activePipes"
+		| "metrics"
+	> {
+	readonly id: TId;
+	readonly activeNodes: ReadonlyArray<NoInfer<TNodeId>>;
+	readonly standbyNodes?: ReadonlyArray<NoInfer<TNodeId>>;
+	readonly dangerNodes?: ReadonlyArray<NoInfer<TNodeId>>;
+	readonly activePipes: ReadonlyArray<NoInfer<TPipeId>>;
+	readonly metrics?: ReadonlyArray<AxonStageMetric>;
+}
+
+/**
+ * Custom palette definition map: built-in presets accept partial overrides,
+ * while brand-new custom palette keys require all 6 Risograph faces/ink tokens.
+ */
+export type AxonPalettesRecord<
+	TPalettes extends Record<string, Partial<RisographPalette>>,
+> = {
+	[K in keyof TPalettes]: K extends BuiltInPaletteName
+		? Partial<RisographPalette>
+		: RisographPalette;
+};
+
+/**
+ * Declarative spec input for `defineAxonSpec(...)` with strict cross-reference typing.
+ */
+export interface DefineAxonSpecInput<
+	TNodeId extends string,
+	TPipeId extends string,
+	TPalettes extends Record<string, Partial<RisographPalette>>,
+> {
+	readonly title: string;
+	readonly subtitle?: string;
+	readonly viewBox?: AxonViewBox;
+	readonly theme?: AxonTheme;
+	readonly animation?: AxonAnimationConfig;
+	readonly palettes?: TPalettes & AxonPalettesRecord<TPalettes>;
+	readonly nodes: ReadonlyArray<
+		Omit<AxonNode, "id" | "palette" | "metrics"> & {
+			readonly id: TNodeId;
+			readonly palette:
+				| BuiltInPaletteName
+				| (keyof NoInfer<TPalettes> & string);
+			readonly metrics?: Readonly<Record<string, string>>;
+		}
+	>;
+	readonly pipes?: ReadonlyArray<
+		Omit<AxonPipe, "id" | "from" | "to"> & {
+			readonly id: TPipeId;
+			readonly from: NoInfer<TNodeId>;
+			readonly to: NoInfer<TNodeId>;
+		}
+	>;
+	readonly stages: ReadonlyArray<
+		Omit<
+			AxonStage,
+			| "id"
+			| "activeNodes"
+			| "standbyNodes"
+			| "dangerNodes"
+			| "activePipes"
+			| "metrics"
+		> & {
+			readonly id: string;
+			readonly activeNodes: ReadonlyArray<NoInfer<TNodeId>>;
+			readonly standbyNodes?: ReadonlyArray<NoInfer<TNodeId>>;
+			readonly dangerNodes?: ReadonlyArray<NoInfer<TNodeId>>;
+			readonly activePipes: ReadonlyArray<NoInfer<TPipeId>>;
+			readonly metrics?: ReadonlyArray<AxonStageMetric>;
+		}
+	>;
+}
+
+interface BuilderState {
+	readonly meta?: AxonBuilderMeta;
+	readonly palettes: Readonly<Record<string, Partial<RisographPalette>>>;
+	readonly nodes: ReadonlyArray<AxonNode>;
+	readonly pipes: ReadonlyArray<AxonPipe>;
+	readonly stages: ReadonlyArray<AxonStage>;
+}
+
+/**
+ * Immutable, compile-time checked fluent builder for `AxonSpec`.
+ *
+ * Every `.palette()`, `.node()`, `.pipe()`, and `.stage()` call returns a new
+ * builder instance whose TypeScript literal unions narrow automatically so
+ * typos in palette names, pipe endpoints, or stage node/pipe lists fail at
+ * compile time with instant IDE autocomplete.
+ */
+export class AxonBuilder<
+	TNodeId extends string = never,
+	TPipeId extends string = never,
+	TPaletteName extends string = BuiltInPaletteName,
+	TStageId extends string = never,
+> {
+	readonly #state: BuilderState;
+
+	constructor(state?: BuilderState) {
+		this.#state = state ?? {
+			palettes: {},
+			nodes: [],
+			pipes: [],
+			stages: [],
+		};
+	}
+
+	/**
+	 * Sets diagram title, subtitle, optional viewBox, theme, and animation config.
+	 */
+	meta(
+		meta: AxonBuilderMeta,
+	): AxonBuilder<TNodeId, TPipeId, TPaletteName, TStageId> {
+		return new AxonBuilder({
+			...this.#state,
+			meta: {
+				...this.#state.meta,
+				...meta,
+			},
+		});
+	}
+
+	/**
+	 * Registers a custom Risograph palette (full 6-token definition) or overrides
+	 * a built-in palette (partial definition), adding `name` to allowed node palettes.
+	 */
+	palette<const TName extends string>(
+		name: TName,
+		definition: TName extends BuiltInPaletteName
+			? Partial<RisographPalette>
+			: RisographPalette,
+	): AxonBuilder<TNodeId, TPipeId, TPaletteName | TName, TStageId> {
+		return new AxonBuilder({
+			...this.#state,
+			palettes: {
+				...this.#state.palettes,
+				[name]: { ...definition },
+			},
+		});
+	}
+
+	/**
+	 * Adds an isometric prism node and registers its literal `id` into `TNodeId`.
+	 */
+	node<const TId extends string>(
+		node: AxonNodeInput<TId, TPaletteName>,
+	): AxonBuilder<TNodeId | TId, TPipeId, TPaletteName, TStageId> {
+		const normalized: AxonNode = {
+			...node,
+			metrics: node.metrics ? { ...node.metrics } : undefined,
+		};
+		return new AxonBuilder({
+			...this.#state,
+			nodes: [...this.#state.nodes, normalized],
+		});
+	}
+
+	/**
+	 * Connects two already-registered nodes and registers the pipe's literal `id` into `TPipeId`.
+	 */
+	pipe<const TId extends string>(
+		pipe: AxonPipeInput<TId, TNodeId>,
+	): AxonBuilder<TNodeId, TPipeId | TId, TPaletteName, TStageId> {
+		const normalized: AxonPipe = { ...pipe };
+		return new AxonBuilder({
+			...this.#state,
+			pipes: [...this.#state.pipes, normalized],
+		});
+	}
+
+	/**
+	 * Adds a storytelling stage referencing only registered node and pipe IDs.
+	 */
+	stage<const TId extends string>(
+		stage: AxonStageInput<TId, TNodeId, TPipeId>,
+	): AxonBuilder<TNodeId, TPipeId, TPaletteName, TStageId | TId> {
+		const normalized: AxonStage = {
+			...stage,
+			activeNodes: [...stage.activeNodes],
+			standbyNodes: stage.standbyNodes ? [...stage.standbyNodes] : undefined,
+			dangerNodes: stage.dangerNodes ? [...stage.dangerNodes] : undefined,
+			activePipes: [...stage.activePipes],
+			metrics: stage.metrics ? stage.metrics.map((m) => ({ ...m })) : undefined,
+		};
+		return new AxonBuilder({
+			...this.#state,
+			stages: [...this.#state.stages, normalized],
+		});
+	}
+
+	/**
+	 * Finalizes, validates, and returns a normalized `AxonSpec`.
+	 * Throws a descriptive `Error` if required fields (such as `meta.title`, nodes,
+	 * or stages) are missing or contain invalid runtime values.
+	 */
+	build(): AxonSpec {
+		const meta = this.#state.meta;
+		if (!meta || !meta.title || meta.title.trim().length === 0) {
+			throw new Error(
+				'AxonBuilder.build() requires `.meta({ title: "..." })` with a non-empty title.',
+			);
+		}
+
+		const hasPalettes = Object.keys(this.#state.palettes).length > 0;
+		const candidate: AxonSpec = {
+			title: meta.title,
+			subtitle: meta.subtitle,
+			viewBox: meta.viewBox,
+			theme: meta.theme,
+			animation: meta.animation,
+			palettes: hasPalettes ? { ...this.#state.palettes } : undefined,
+			nodes: this.#state.nodes.map((n) => ({
+				...n,
+				metrics: n.metrics ? { ...n.metrics } : undefined,
+			})),
+			pipes: this.#state.pipes.map((p) => ({ ...p })),
+			stages: this.#state.stages.map((s) => ({
+				...s,
+				activeNodes: [...s.activeNodes],
+				standbyNodes: s.standbyNodes ? [...s.standbyNodes] : undefined,
+				dangerNodes: s.dangerNodes ? [...s.dangerNodes] : undefined,
+				activePipes: [...s.activePipes],
+				metrics: s.metrics ? s.metrics.map((m) => ({ ...m })) : undefined,
+			})),
+		};
+
+		const parsed = parseAxonSpec(candidate);
+		if (parsed.error || !parsed.spec) {
+			throw new Error(`Invalid AxonSpec: ${parsed.error ?? "Unknown error"}`);
+		}
+		return parsed.spec;
+	}
+}
+
+/**
+ * Creates a strongly-typed, immutable fluent builder for authoring `AxonSpec`
+ * diagrams with compile-time validation and IDE autocomplete for node IDs,
+ * pipe IDs, and custom Risograph palettes.
+ */
+export function createAxonBuilder(
+	initialMeta?: AxonBuilderMeta,
+): AxonBuilder<never, never, BuiltInPaletteName, never> {
+	const builder = new AxonBuilder<never, never, BuiltInPaletteName, never>();
+	return initialMeta ? builder.meta(initialMeta) : builder;
+}
+
+/**
+ * Declarative TypeScript helper for authoring an `AxonSpec` as a single object
+ * literal with instant compile-time autocomplete and cross-reference validation
+ * for node IDs, pipe IDs, custom palettes, themes, and animations.
+ */
+export function defineAxonSpec<
+	const TNodeId extends string,
+	const TPipeId extends string = never,
+	const TPalettes extends Record<string, Partial<RisographPalette>> = Record<
+		never,
+		never
+	>,
+>(spec: DefineAxonSpecInput<TNodeId, TPipeId, TPalettes>): AxonSpec {
+	const candidate: AxonSpec = {
+		title: spec.title,
+		subtitle: spec.subtitle,
+		viewBox: spec.viewBox,
+		theme: spec.theme,
+		animation: spec.animation,
+		palettes: spec.palettes
+			? Object.fromEntries(
+					Object.entries(spec.palettes).map(([k, v]) => [k, { ...v }]),
+				)
+			: undefined,
+		nodes: spec.nodes.map((node) => ({
+			...node,
+			metrics: node.metrics ? { ...node.metrics } : undefined,
+		})),
+		pipes: (spec.pipes ?? []).map((pipe) => ({ ...pipe })),
+		stages: spec.stages.map((stage) => ({
+			...stage,
+			activeNodes: [...stage.activeNodes],
+			standbyNodes: stage.standbyNodes ? [...stage.standbyNodes] : undefined,
+			dangerNodes: stage.dangerNodes ? [...stage.dangerNodes] : undefined,
+			activePipes: [...stage.activePipes],
+			metrics: stage.metrics ? stage.metrics.map((m) => ({ ...m })) : undefined,
+		})),
+	};
+
+	const parsed = parseAxonSpec(candidate);
+	if (parsed.error || !parsed.spec) {
+		throw new Error(`Invalid AxonSpec: ${parsed.error ?? "Unknown error"}`);
+	}
+	return parsed.spec;
+}

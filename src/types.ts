@@ -114,6 +114,68 @@ export interface AxonViewBoxObject {
 
 export type AxonViewBox = AxonViewBoxObject | string;
 
+export type BuiltInThemeName = "light" | "dark" | "print";
+
+/**
+ * Custom color token surface for theming an Axon diagram via scoped CSS variables.
+ */
+export interface AxonThemeTokens {
+	/** Primary canvas paper / backdrop fill */
+	paper: string;
+	/** Primary foreground ink, text, and prism stroke color */
+	ink: string;
+	/** Muted secondary ink for subtitles and metric labels */
+	inkMuted: string;
+	/** Isometric 2:1 diamond grid stroke color */
+	grid: string;
+	/** Elevated card, control rail, and inspector surface fill */
+	surface: string;
+	/** Structural border color */
+	border: string;
+	/** Primary interactive accent & active highlight color */
+	accent: string;
+	/** Grounded cast shadow & card elevation color */
+	shadow: string;
+}
+
+export type AxonTheme = BuiltInThemeName | Partial<AxonThemeTokens>;
+
+export type AxonAnimationPreset = "crisp" | "smooth" | "dramatic" | "none";
+
+/**
+ * Configurable animation timing, easing, and spotlight choreography.
+ * Always respects `prefers-reduced-motion: reduce`.
+ */
+export interface AxonAnimationConfig {
+	/** Enable or disable diagram animations (default: true) */
+	enabled?: boolean;
+	/** Built-in motion choreography preset (default: "crisp") */
+	preset?: AxonAnimationPreset;
+	/** Stage prism drop-in duration in milliseconds (default: 420) */
+	dropDurationMs?: number;
+	/** Stagger delay between entering prisms in milliseconds (default: 45) */
+	dropStaggerMs?: number;
+	/** Vertical drop distance for entering/hidden prisms in pixels (default: 22) */
+	dropDistancePx?: number;
+	/** CSS easing curve (default: exponential ease-out "cubic-bezier(0.16, 1, 0.3, 1)") */
+	easing?: string;
+	/** Base duration in seconds for animated packet flow along active pipes (default: 1.4) */
+	pipeFlowSpeedSec?: number;
+	/** Opacity applied to dimmed nodes during hover/click spotlight (0–1, default: 0.24) */
+	spotlightDimOpacity?: number;
+}
+
+export interface ResolvedAxonAnimation {
+	enabled: boolean;
+	preset: AxonAnimationPreset;
+	dropDurationMs: number;
+	dropStaggerMs: number;
+	dropDistancePx: number;
+	easing: string;
+	pipeFlowSpeedSec: number;
+	spotlightDimOpacity: number;
+}
+
 export interface AxonSpec {
 	/** Architecture map title */
 	title: string;
@@ -121,6 +183,10 @@ export interface AxonSpec {
 	subtitle?: string;
 	/** Optional SVG viewBox override (auto-computed cleanly from nodes if omitted) */
 	viewBox?: AxonViewBox;
+	/** Optional visual theme preset ("light" | "dark" | "print") or custom token overrides */
+	theme?: AxonTheme;
+	/** Optional animation preset and timing overrides */
+	animation?: AxonAnimationConfig;
 	/** Optional custom Risograph palette definitions or preset overrides */
 	palettes?: Record<string, Partial<RisographPalette>>;
 	/** Isometric nodes placed on the 2:1 grid */
@@ -160,6 +226,10 @@ export interface AxonMapProps {
 	onSoundEvent?: (event: AxonSoundEvent) => void;
 	/** Optional extra CSS class on the root container */
 	className?: string;
+	/** Visual theme preset ("light" | "dark" | "print") or custom theme tokens (overrides spec.theme) */
+	theme?: AxonTheme;
+	/** Animation preset and timing configuration (overrides spec.animation) */
+	animation?: AxonAnimationConfig;
 	/** Show stage stepper and zoom toolbar (default: true) */
 	showControls?: boolean;
 	/** Show stage narrative card and metrics strip (default: true) */

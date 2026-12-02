@@ -23,6 +23,9 @@ Write clean architecture diagrams in YAML or JSON, step through migrations and f
 ## Features
 
 - **Declarative YAML + JSON Schema** — Author nodes on a simple 2D `(x, y)` grid; Axon projects everything onto a true `2:1` isometric plane, sorts prisms back-to-front, and auto-computes a tight SVG `viewBox`.
+- **Strongly-Typed TypeScript Builder (`createAxonBuilder` & `defineAxonSpec`)** — Zero prop guessing: node IDs, pipe IDs, and custom palette names narrow into TypeScript literal unions so typos in `from`, `to`, `activeNodes`, or `activePipes` fail at compile time with instant IDE autocomplete.
+- **Built-In Themes & Custom Tokens** — Switch seamlessly between `light` (warm Risograph `#FFF9D9`), `dark` (deep obsidian `#12151C` with crisp luminous ink strokes), `print` (high-contrast monochrome editorial), or pass custom `AxonThemeTokens`.
+- **Customizable Animations** — Configure `crisp`, `smooth`, `dramatic`, or `none` motion presets plus drop duration, stagger, distance, exponential ease-out curves, pipe packet speed, and spotlight dimming opacity — always honoring `prefers-reduced-motion`.
 - **Risograph 3-Face Shading** — 8 curated printmaking palettes (`vermilion`, `cobalt`, `emerald`, `plum`, `amber`, `ink`, `danger`, `standby`) plus per-spec custom palette overrides.
 - **Step-by-Step Architecture Storytelling** — Transition between stages with subtle drop-in animations, standby/danger palette shifts, animated packet flow pipes, elevated curved redirect arcs, and stage KPI strips.
 - **Hover Spotlight & Stationary Hitboxes** — Hovering any node dims unrelated nodes and pipes and reveals a docked inspector card with `details` and `metrics` — zero hitbox jitter on hover.
@@ -143,7 +146,142 @@ export function ArchitectureDiagram() {
 }
 ```
 
-### 3. Optional `Tono` Sound Integration
+### 3. Strongly-Typed TypeScript Builder API (Zero Prop Guessing)
+
+Author diagrams directly in TypeScript with full compile-time validation and IDE autocomplete for **node IDs**, **pipe IDs**, **custom palettes**, **themes**, and **animations**.
+
+#### Fluent Immutable Builder (`createAxonBuilder`)
+
+```ts
+import { createAxonBuilder } from "@roier/axon";
+
+export const edgePipelineSpec = createAxonBuilder()
+  .meta({
+    title: "Edge Commerce Pipeline",
+    subtitle: "Compile-time validated topology",
+    theme: "dark",
+    animation: { preset: "crisp", dropDurationMs: 420, pipeFlowSpeedSec: 1.4 },
+  })
+  // Registers "ocean" into the TypeScript palette union
+  .palette("ocean", {
+    top: "#E0F7FA",
+    left: "#80DEEA",
+    right: "#006064",
+    titleColor: "#004D40",
+    tagBg: "#004D40",
+    tagText: "#FFF9D9",
+  })
+  // Every .node() narrows the NodeIds literal union
+  .node({ id: "shoppers", title: "Shoppers", palette: "ocean", x: 0, y: 0 })
+  .node({ id: "edge", title: "Edge Proxy", palette: "vermilion", x: 1.5, y: 0 })
+  .node({ id: "origin", title: "Origin Core", palette: "emerald", x: 3, y: 0 })
+  // `from` and `to` ONLY accept "shoppers" | "edge" | "origin" (typo = TS error!)
+  .pipe({ id: "to-edge", from: "shoppers", to: "edge", label: "Anycast" })
+  .pipe({ id: "to-origin", from: "edge", to: "origin", kind: "sync" })
+  // `activeNodes` / `standbyNodes` / `dangerNodes` ONLY accept registered NodeIds
+  // `activePipes` ONLY accepts "to-edge" | "to-origin"
+  .stage({
+    id: "live",
+    label: "01 Edge Hit",
+    headline: "Sub-20ms edge responses",
+    summary: "Shoppers terminate at the nearest edge PoP.",
+    activeNodes: ["shoppers", "edge"],
+    standbyNodes: ["origin"],
+    activePipes: ["to-edge"],
+  })
+  .build();
+```
+
+#### Declarative Object Helper (`defineAxonSpec`)
+
+Prefer a single object literal? `defineAxonSpec()` uses TypeScript `const` type parameters to infer node IDs, pipe IDs, and custom palettes automatically:
+
+```ts
+import { defineAxonSpec } from "@roier/axon";
+
+export const meshSpec = defineAxonSpec({
+  title: "Service Mesh",
+  theme: "print",
+  nodes: [
+    { id: "ingress", title: "Ingress", palette: "cobalt", x: 0, y: 0 },
+    { id: "worker", title: "Worker", palette: "emerald", x: 1.5, y: 0 },
+  ],
+  pipes: [
+    { id: "mtls", from: "ingress", to: "worker", label: "mTLS" },
+  ],
+  stages: [
+    {
+      id: "steady",
+      label: "01 Steady",
+      headline: "Zero-trust mesh routing",
+      summary: "All east-west traffic is authenticated.",
+      activeNodes: ["ingress", "worker"],
+      activePipes: ["mtls"],
+    },
+  ],
+});
+```
+
+---
+
+### 4. Themes (`light`, `dark`, `print` & Custom Tokens)
+
+Set `theme` either in your `AxonSpec` (YAML, JSON, or TypeScript) or directly on `<AxonMap theme={...} />` (the component prop overrides `spec.theme`):
+
+```tsx
+import { AxonMap, headlessMigrationSpec, type AxonThemeTokens } from "@roier/axon";
+import "@roier/axon/axon.css";
+
+// Built-in presets: "light" | "dark" | "print"
+<AxonMap spec={headlessMigrationSpec} theme="dark" />;
+<AxonMap spec={headlessMigrationSpec} theme="print" />;
+
+// Or pass custom scoped CSS theme tokens
+const midnightBlueprint: AxonThemeTokens = {
+  paper: "#0D1117",
+  ink: "#E6EDF3",
+  inkMuted: "#8B949E",
+  grid: "#38BDF8",
+  surface: "#161B22",
+  border: "rgba(230, 237, 243, 0.2)",
+  accent: "#38BDF8",
+  shadow: "rgba(1, 4, 9, 0.7)",
+};
+
+<AxonMap spec={headlessMigrationSpec} theme={midnightBlueprint} />;
+```
+
+---
+
+### 5. Customizable Animations
+
+Fine-tune prism drop-in motion, pipe packet flow speed, and spotlight dimming on either `spec.animation` or `<AxonMap animation={...} />`. All presets use exponential ease-out curves (never bounce) and automatically yield to `prefers-reduced-motion: reduce`.
+
+```tsx
+<AxonMap
+  spec={headlessMigrationSpec}
+  animation={{
+    preset: "smooth", // "crisp" | "smooth" | "dramatic" | "none"
+    dropDurationMs: 420,
+    dropStaggerMs: 45,
+    dropDistancePx: 22,
+    easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+    pipeFlowSpeedSec: 1.8,
+    spotlightDimOpacity: 0.28,
+  }}
+/>
+```
+
+| Preset | `dropDurationMs` | `dropStaggerMs` | `dropDistancePx` | `pipeFlowSpeedSec` | `spotlightDimOpacity` |
+| --- | --- | --- | --- | --- | --- |
+| `crisp` *(default)* | `420` | `45` | `22` | `1.4` | `0.24` |
+| `smooth` | `560` | `60` | `32` | `1.8` | `0.28` |
+| `dramatic` | `720` | `85` | `48` | `1.1` | `0.18` |
+| `none` | `0` | `0` | `0` | `0` *(disabled)* | `0.28` |
+
+---
+
+### 6. Optional `Tono` Sound Integration
 
 Connect Axon's `onSoundEvent` callback to **[Tono](https://github.com/roier/tono)** (or any Web Audio engine) for crisp tactile audio feedback:
 
@@ -191,6 +329,8 @@ export function TactileDiagram() {
 | `title` | `string` | Yes | Map heading displayed in the canvas header |
 | `subtitle` | `string` | No | Concise descriptive subtitle |
 | `viewBox` | `string \| { x, y, width, height }` | No | Auto-computed from nodes if omitted |
+| `theme` | `"light" \| "dark" \| "print" \| Partial<AxonThemeTokens>` | No | Built-in surface theme preset or custom CSS token overrides |
+| `animation` | `AxonAnimationConfig` | No | Motion preset (`crisp`, `smooth`, `dramatic`, `none`) and timing overrides |
 | `palettes` | `Record<string, Partial<RisographPalette>>` | No | Override built-ins or define custom palettes |
 | `nodes` | `AxonNode[]` | Yes | Prisms placed on the `2:1` isometric `(x, y)` grid |
 | `pipes` | `AxonPipe[]` | No | Directional `flow`, elevated `redirect`, or `sync` connectors |

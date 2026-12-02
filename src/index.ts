@@ -1,5 +1,23 @@
 export { AxonMap, RISOGRAPH_PALETTES } from "./AxonMap.js";
 export {
+	AXON_ANIMATION_PRESETS,
+	BUILT_IN_ANIMATION_PRESETS,
+	getAnimationCssVars,
+	isAnimationPreset,
+	resolveAnimationConfig,
+} from "./animations.js";
+export {
+	AxonBuilder,
+	createAxonBuilder,
+	defineAxonSpec,
+	type AxonBuilderMeta,
+	type AxonNodeInput,
+	type AxonPalettesRecord,
+	type AxonPipeInput,
+	type AxonStageInput,
+	type DefineAxonSpecInput,
+} from "./builder.js";
+export {
 	AXON_EXAMPLES,
 	EDGE_CACHING_YAML,
 	EVENT_CHECKOUT_JSON,
@@ -38,7 +56,17 @@ export {
 	resolvePalette,
 } from "./palettes.js";
 export { parseAxonSpec } from "./parser.js";
+export {
+	AXON_THEMES,
+	BUILT_IN_THEME_NAMES,
+	THEME_TOKEN_KEYS,
+	isBuiltInTheme,
+	resolveTheme,
+	type ResolvedAxonTheme,
+} from "./themes.js";
 export type {
+	AxonAnimationConfig,
+	AxonAnimationPreset,
 	AxonMapProps,
 	AxonMetricTone,
 	AxonNode,
@@ -51,8 +79,12 @@ export type {
 	AxonSpec,
 	AxonStage,
 	AxonStageMetric,
+	AxonTheme,
+	AxonThemeTokens,
 	AxonViewBox,
 	AxonViewBoxObject,
 	BuiltInPaletteName,
+	BuiltInThemeName,
+	ResolvedAxonAnimation,
 	RisographPalette,
 } from "./types.js";

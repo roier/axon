@@ -1,6 +1,10 @@
 import type { CSSProperties, MouseEvent, PointerEvent } from "react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
+	getAnimationCssVars,
+	resolveAnimationConfig,
+} from "./animations.js";
+import {
 	type IsoPoint,
 	type PrismGeometry,
 	computePipeRoute,
@@ -10,7 +14,9 @@ import {
 } from "./geometry.js";
 import { RISOGRAPH_PALETTES, resolvePalette } from "./palettes.js";
 import { parseAxonSpec } from "./parser.js";
+import { type ResolvedAxonTheme, resolveTheme } from "./themes.js";
 import type {
+	AxonAnimationConfig,
 	AxonMapProps,
 	AxonNode,
 	AxonNodeStatus,
@@ -18,6 +24,7 @@ import type {
 	AxonSoundEvent,
 	AxonSpec,
 	AxonStage,
+	AxonTheme,
 	RisographPalette,
 } from "./types.js";
 
@@ -165,7 +172,7 @@ function PortSocket({
 				cx={pt.x}
 				cy={pt.y}
 				r={active ? 4.4 : 3.4}
-				fill="#FFF9D9"
+				fill="var(--axon-paper, #FFF9D9)"
 				stroke={color}
 				strokeWidth={active ? 2.1 : 1.5}
 			/>
@@ -209,8 +216,20 @@ function getStageTone(stage: AxonStage): "danger" | "good" | "accent" | "ink" {
 function resolvePipeColor(
 	pipe: AxonPipe,
 	fromPalette: RisographPalette,
+	themeName: ResolvedAxonTheme["name"],
 ): string {
 	if (pipe.color) return pipe.color;
+	if (themeName === "print") {
+		if (pipe.kind === "sync") return "#3A3A3A";
+		return "#111111";
+	}
+	if (themeName === "dark") {
+		if (pipe.kind === "redirect") return "#FBBF24";
+		if (pipe.kind === "sync") return "#C084FC";
+		if (fromPalette.left === "#273745") return "#94A3B8";
+		if (fromPalette.left === "#D93B12") return "#FF6B4A";
+		return fromPalette.left;
+	}
 	if (pipe.kind === "redirect") return "#B45309";
 	if (pipe.kind === "sync") return "#6F2C8C";
 	return fromPalette.right;
@@ -253,7 +272,9 @@ function RisographPrism({
 	const floorShadow = `M ${cx + 5} ${cy + h - d + 2} L ${cx + w + 5} ${cy + h + 2} L ${cx + 5} ${cy + d + h + 2} L ${cx - w + 5} ${cy + h + 2} Z`;
 	const aoContact = `M ${cx} ${cy + h - d + 1} L ${cx + w + 1} ${cy + h + 1} L ${cx} ${cy + d + h + 1.5} L ${cx - w - 1} ${cy + h + 1} Z`;
 
-	const strokeColor = highlighted ? "#FE5226" : "#1E120D";
+	const strokeColor = highlighted
+		? "var(--axon-accent, #FE5226)"
+		: "var(--axon-prism-stroke, #1E120D)";
 	const badgeWidth = node.badge
 		? Math.max(76, node.badge.length * 6.0 + 18)
 		: 0;
@@ -315,14 +336,18 @@ function RisographPrism({
 						{/* Grounded cast shadow & ambient occlusion */}
 						<path
 							d={floorShadow}
-							fill="#1E120D"
+							fill="var(--axon-ink, #1E120D)"
 							filter={
 								highlighted
 									? `url(#${shadowActiveFilterId})`
 									: `url(#${shadowFilterId})`
 							}
 						/>
-						<path d={aoContact} fill="#1E120D" opacity="0.16" />
+						<path
+							d={aoContact}
+							fill="var(--axon-ink, #1E120D)"
+							opacity="0.16"
+						/>
 
 						{/* 3-face Risograph isometric prism */}
 						<path
@@ -360,7 +385,7 @@ function RisographPrism({
 									height="16"
 									rx="8"
 									fill={palette.tagBg}
-									stroke="#1E120D"
+									stroke="var(--axon-prism-stroke, #1E120D)"
 									strokeWidth="1.3"
 								/>
 								<text
@@ -400,9 +425,9 @@ function RisographPrism({
 								fontFamily={SVG_MONO_FONT}
 								fontSize="9.4"
 								fontWeight="700"
-								fill="#1E120D"
+								fill="var(--axon-ink, #1E120D)"
 								paintOrder="stroke"
-								stroke="#FFF9D9"
+								stroke="var(--axon-paper, #FFF9D9)"
 								strokeWidth="4.2"
 								strokeLinejoin="round"
 							>
@@ -424,6 +449,8 @@ function AxonMapCanvas({
 	onNodeSelect,
 	onSoundEvent,
 	className,
+	theme,
+	animation,
 	showControls,
 	showNarrative,
 	interactive,
@@ -435,6 +462,8 @@ function AxonMapCanvas({
 	onNodeSelect?: (node: AxonNode | null) => void;
 	onSoundEvent?: (event: AxonSoundEvent) => void;
 	className?: string;
+	theme?: AxonTheme;
+	animation?: AxonAnimationConfig;
 	showControls: boolean;
 	showNarrative: boolean;
 	interactive: boolean;
@@ -443,6 +472,15 @@ function AxonMapCanvas({
 	const svgPrefix = useMemo(
 		() => `axon_${rawId.replace(/[^a-zA-Z0-9_-]/g, "")}`,
 		[rawId],
+	);
+
+	const resolvedTheme = useMemo(
+		() => resolveTheme(theme, spec.theme),
+		[theme, spec.theme],
+	);
+	const resolvedAnimation = useMemo(
+		() => resolveAnimationConfig(animation, spec.animation),
+		[animation, spec.animation],
 	);
 
 	const [internalStageIndex, setInternalStageIndex] = useState<number>(() =>
@@ -811,10 +849,11 @@ function AxonMapCanvas({
 			pipe.to !== spotlightNodeId;
 
 		const fromPalette = resolvePalette(fromPrism.node.palette, spec.palettes);
-		const strokeColor = resolvePipeColor(pipe, fromPalette);
+		const strokeColor = resolvePipeColor(pipe, fromPalette, resolvedTheme.name);
 		const route = computePipeRoute(pipe, fromPrism, toPrism);
 		const kind = pipe.kind ?? "flow";
-		const isAnimated = (pipe.animated ?? true) && isActive;
+		const isAnimated =
+			resolvedAnimation.enabled && (pipe.animated ?? true) && isActive;
 		const labelWidth = pipe.label
 			? Math.max(54, pipe.label.length * 6.0 + 16)
 			: 0;
@@ -859,7 +898,7 @@ function AxonMapCanvas({
 							width={labelWidth}
 							height="17"
 							rx="8.5"
-							fill="#FFFDF2"
+							fill="var(--axon-surface, #FFFDF2)"
 							stroke={strokeColor}
 							strokeWidth="1.25"
 						/>
@@ -882,13 +921,48 @@ function AxonMapCanvas({
 
 	const rootClasses = className ? `axon-root ${className}` : "axon-root";
 
+	const rootStyle = useMemo(
+		() =>
+			({
+				...resolvedTheme.customVars,
+				...getAnimationCssVars(resolvedAnimation),
+			}) as CSSProperties,
+		[resolvedTheme.customVars, resolvedAnimation],
+	);
+
+	const shadowFloodColor =
+		resolvedTheme.name === "light"
+			? "#1E120D"
+			: resolvedTheme.name === "dark"
+				? "#02040A"
+				: resolvedTheme.name === "print"
+					? "#111111"
+					: resolvedTheme.tokens.shadow;
+	const shadowFloodOpacity =
+		resolvedTheme.name === "light"
+			? 0.22
+			: resolvedTheme.name === "dark"
+				? 0.65
+				: resolvedTheme.name === "print"
+					? 0.14
+					: /^rgba?\(|^hsla?\(/i.test(resolvedTheme.tokens.shadow)
+						? 1
+						: 0.28;
+
 	const railStyle = {
 		"--axon-stage-count": String(spec.stages.length),
 		"--axon-stage-index": String(stageIndex),
 	} as CSSProperties;
 
 	return (
-		<section className={rootClasses} aria-label={spec.title}>
+		<section
+			className={rootClasses}
+			data-theme={resolvedTheme.name}
+			data-animation-preset={resolvedAnimation.preset}
+			data-motion={resolvedAnimation.enabled ? "on" : "off"}
+			style={rootStyle}
+			aria-label={spec.title}
+		>
 			{showControls ? (
 				<div className="axon-controls">
 					<div className="axon-stepper-wrap">
@@ -1029,8 +1103,8 @@ function AxonMapCanvas({
 								/>
 								<feOffset dx="2" dy="1.5" result="offsetBlur" />
 								<feFlood
-									floodColor="#1E120D"
-									floodOpacity="0.22"
+									floodColor={shadowFloodColor}
+									floodOpacity={shadowFloodOpacity}
 									result="color"
 								/>
 								<feComposite
@@ -1058,8 +1132,8 @@ function AxonMapCanvas({
 								/>
 								<feOffset dx="2.5" dy="2" result="offsetBlur" />
 								<feFlood
-									floodColor="#FE5226"
-									floodOpacity="0.3"
+									floodColor={resolvedTheme.tokens.accent}
+									floodOpacity="0.32"
 									result="color"
 								/>
 								<feComposite
@@ -1083,11 +1157,17 @@ function AxonMapCanvas({
 								<path
 									d="M 32 0 L 64 16 L 32 32 L 0 16 Z"
 									fill="none"
-									stroke="#FE5226"
+									stroke="var(--axon-grid, #FE5226)"
 									strokeWidth="0.85"
-									opacity="0.17"
+									className="axon-grid-line"
 								/>
-								<circle cx="32" cy="16" r="0.9" fill="#1E120D" opacity="0.11" />
+								<circle
+									cx="32"
+									cy="16"
+									r="0.9"
+									fill="var(--axon-ink, #1E120D)"
+									className="axon-grid-dot"
+								/>
 							</pattern>
 
 							<radialGradient
@@ -1114,13 +1194,13 @@ function AxonMapCanvas({
 							</mask>
 						</defs>
 
-						{/* Warm Risograph paper ground */}
+						{/* Themed Risograph paper ground */}
 						<rect
 							x={viewBox.x}
 							y={viewBox.y}
 							width={viewBox.width}
 							height={viewBox.height}
-							fill="#FFF9D9"
+							fill="var(--axon-paper, #FFF9D9)"
 						/>
 
 						<g
@@ -1169,8 +1249,18 @@ function AxonMapCanvas({
 											status={status}
 											highlighted={isHighlighted}
 											dimmed={isDimmed}
-											entering={enteringNodeIds.has(node.id)}
-											enterDelayMs={Math.min(idx * 55, 280)}
+											entering={
+												resolvedAnimation.enabled &&
+												enteringNodeIds.has(node.id)
+											}
+											enterDelayMs={
+												resolvedAnimation.enabled
+													? Math.min(
+															idx * resolvedAnimation.dropStaggerMs,
+															resolvedAnimation.dropStaggerMs * 6,
+														)
+													: 0
+											}
 											interactive={interactive}
 											shadowFilterId={shadowFilterId}
 											shadowActiveFilterId={shadowActiveFilterId}
@@ -1303,6 +1393,8 @@ export function AxonMap({
 	onNodeSelect,
 	onSoundEvent,
 	className,
+	theme,
+	animation,
 	showControls = true,
 	showNarrative = true,
 	interactive = true,
@@ -1310,9 +1402,19 @@ export function AxonMap({
 	const parsed = useMemo(() => parseAxonSpec(spec), [spec]);
 
 	if (parsed.error || !parsed.spec) {
+		const errorTheme = resolveTheme(theme);
 		const rootClasses = className ? `axon-root ${className}` : "axon-root";
+		const errorStyle =
+			Object.keys(errorTheme.customVars).length > 0
+				? (errorTheme.customVars as CSSProperties)
+				: undefined;
 		return (
-			<div className={rootClasses} role="alert">
+			<div
+				className={rootClasses}
+				data-theme={errorTheme.name}
+				style={errorStyle}
+				role="alert"
+			>
 				<div className="axon-error">
 					<h3 className="axon-error-title">Axon Spec Error</h3>
 					<p className="axon-error-message">
@@ -1332,6 +1434,8 @@ export function AxonMap({
 			onNodeSelect={onNodeSelect}
 			onSoundEvent={onSoundEvent}
 			className={className}
+			theme={theme}
+			animation={animation}
 			showControls={showControls}
 			showNarrative={showNarrative}
 			interactive={interactive}

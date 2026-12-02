@@ -1,6 +1,10 @@
 import { parse as parseYaml } from "yaml";
+import { isAnimationPreset } from "./animations.js";
 import { isBuiltInPalette } from "./palettes.js";
+import { THEME_TOKEN_KEYS, isBuiltInTheme } from "./themes.js";
 import type {
+	AxonAnimationConfig,
+	AxonAnimationPreset,
 	AxonMetricTone,
 	AxonNode,
 	AxonParseResult,
@@ -9,12 +13,132 @@ import type {
 	AxonSpec,
 	AxonStage,
 	AxonStageMetric,
+	AxonTheme,
+	AxonThemeTokens,
 	AxonViewBox,
 	RisographPalette,
 } from "./types.js";
 
 const VALID_PIPE_KINDS = new Set<AxonPipeKind>(["flow", "redirect", "sync"]);
 const VALID_METRIC_TONES = new Set<AxonMetricTone>(["good", "warn", "neutral"]);
+const VALID_THEME_TOKEN_KEYS = new Set<string>(THEME_TOKEN_KEYS);
+
+function validateTheme(value: unknown): {
+	theme?: AxonTheme;
+	error?: string;
+} {
+	if (value === undefined) return {};
+
+	if (typeof value === "string") {
+		const trimmed = value.trim();
+		if (!isBuiltInTheme(trimmed)) {
+			return {
+				error: `Invalid "theme": expected "light", "dark", "print", or a custom theme tokens object (received "${trimmed}").`,
+			};
+		}
+		return { theme: trimmed };
+	}
+
+	if (isRecord(value)) {
+		const tokens: Partial<AxonThemeTokens> = {};
+		for (const [key, rawVal] of Object.entries(value)) {
+			if (!VALID_THEME_TOKEN_KEYS.has(key)) {
+				return {
+					error: `Invalid "theme": unknown token "${key}". Allowed keys: ${THEME_TOKEN_KEYS.join(", ")}.`,
+				};
+			}
+			if (rawVal === undefined) continue;
+			if (!isNonEmptyString(rawVal)) {
+				return {
+					error: `Invalid "theme.${key}": expected a non-empty CSS color string.`,
+				};
+			}
+			tokens[key as keyof AxonThemeTokens] = rawVal.trim();
+		}
+		return { theme: tokens };
+	}
+
+	return {
+		error:
+			'Invalid "theme": expected "light", "dark", "print", or a custom theme tokens object.',
+	};
+}
+
+function validateAnimation(value: unknown): {
+	animation?: AxonAnimationConfig;
+	error?: string;
+} {
+	if (value === undefined) return {};
+	if (!isRecord(value)) {
+		return { error: 'Invalid "animation": expected an object.' };
+	}
+
+	const animation: AxonAnimationConfig = {};
+
+	if (value.enabled !== undefined) {
+		if (typeof value.enabled !== "boolean") {
+			return { error: 'Invalid "animation.enabled": expected a boolean.' };
+		}
+		animation.enabled = value.enabled;
+	}
+
+	if (value.preset !== undefined) {
+		if (
+			typeof value.preset !== "string" ||
+			!isAnimationPreset(value.preset.trim())
+		) {
+			return {
+				error:
+					'Invalid "animation.preset": expected "crisp", "smooth", "dramatic", or "none".',
+			};
+		}
+		animation.preset = value.preset.trim() as AxonAnimationPreset;
+	}
+
+	const nonNegNums = [
+		"dropDurationMs",
+		"dropStaggerMs",
+		"dropDistancePx",
+		"pipeFlowSpeedSec",
+	] as const;
+	for (const key of nonNegNums) {
+		const rawVal = value[key];
+		if (rawVal === undefined) continue;
+		if (typeof rawVal !== "number" || !Number.isFinite(rawVal) || rawVal < 0) {
+			return {
+				error: `Invalid "animation.${key}": expected a finite non-negative number.`,
+			};
+		}
+		animation[key] = rawVal;
+	}
+
+	if (value.easing !== undefined) {
+		if (!isNonEmptyString(value.easing)) {
+			return {
+				error:
+					'Invalid "animation.easing": expected a non-empty CSS timing function string.',
+			};
+		}
+		animation.easing = value.easing.trim();
+	}
+
+	if (value.spotlightDimOpacity !== undefined) {
+		if (
+			typeof value.spotlightDimOpacity !== "number" ||
+			!Number.isFinite(value.spotlightDimOpacity) ||
+			value.spotlightDimOpacity < 0 ||
+			value.spotlightDimOpacity > 1
+		) {
+			return {
+				error:
+					'Invalid "animation.spotlightDimOpacity": expected a number between 0 and 1.',
+			};
+		}
+		animation.spotlightDimOpacity = value.spotlightDimOpacity;
+	}
+
+	return { animation };
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -535,6 +659,12 @@ export function parseAxonSpec(input: string | AxonSpec): AxonParseResult {
 	const vbCheck = validateViewBox(raw.viewBox);
 	if (vbCheck.error) return { error: vbCheck.error };
 
+	const themeCheck = validateTheme(raw.theme);
+	if (themeCheck.error) return { error: themeCheck.error };
+
+	const animCheck = validateAnimation(raw.animation);
+	if (animCheck.error) return { error: animCheck.error };
+
 	const palCheck = validatePalettes(raw.palettes);
 	if (palCheck.error) return { error: palCheck.error };
 
@@ -562,6 +692,8 @@ export function parseAxonSpec(input: string | AxonSpec): AxonParseResult {
 			title: raw.title.trim(),
 			subtitle: isNonEmptyString(raw.subtitle) ? raw.subtitle.trim() : undefined,
 			viewBox: vbCheck.viewBox,
+			theme: themeCheck.theme,
+			animation: animCheck.animation,
 			palettes: palCheck.palettes,
 			nodes: nodesCheck.nodes,
 			pipes: pipesCheck.pipes,

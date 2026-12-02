@@ -6,6 +6,7 @@ Planned milestones and incremental improvements for **[@roier/axon](https://gith
 
 ## CI, Schema & Developer Tooling
 
+- [x] **Strongly-Typed TypeScript Builder API (`createAxonBuilder()` & `defineAxonSpec()`)** — Immutable fluent builder and `const`-parameter object helper that narrow `NodeIds`, `PipeIds`, and custom palette names at compile time with `@ts-expect-error` type tests.
 - [ ] **GitHub Actions CI (typecheck, build, SSR & Vitest)** — Add `.github/workflows/ci.yml` running `npm run typecheck`, `npm run build`, `npm test`, and an explicit SSR `renderToStaticMarkup` check across Node 20 and 22.
 - [ ] **JSON Schema for VS Code YAML/JSON autocomplete (`axon.schema.json`)** — Publish a strict JSON Schema covering `AxonSpec`, nodes, pipes, stages, palettes, and metrics, with `yaml-language-server` instructions and schema validation tests.
 - [ ] **CLI static SVG exporter (`npx @roier/axon render spec.yaml --out diagram.svg`)** — Add `bin/axon.mjs` to compile any YAML/JSON spec (and optional `--stage <id>`) into a standalone, self-styled SVG file for READMEs, RFCs, and slide decks.
@@ -13,7 +14,8 @@ Planned milestones and incremental improvements for **[@roier/axon](https://gith
 
 ## Accessibility, Themes & Interaction
 
-- [ ] **Dark & print theme presets (`theme="light" | "dark" | "print"`)** — Add scoped CSS custom-property theme presets in `src/axon.css` with high-contrast dark surfaces and monochrome/print-safe strokes.
+- [x] **Dark & print theme presets + custom theme tokens (`theme="light" | "dark" | "print" | AxonThemeTokens`)** — Scoped CSS custom-property theme presets (`AXON_THEMES`) in `src/themes.ts` and `src/axon.css` with deep obsidian dark mode, monochrome print mode, and custom token overrides.
+- [x] **Customizable animations (`animation` presets & timing tokens)** — Configurable `crisp | smooth | dramatic | none` presets, custom drop duration/stagger/distance, exponential ease-out curves, pipe packet speed, and spotlight dimming opacity wired via CSS custom properties with `prefers-reduced-motion` support.
 - [ ] **Keyboard navigation & ARIA live announcements for stages and nodes** — Support Left/Right arrow keys for stage stepping, Tab/Enter focus on isometric prisms with visible focus indicators, and an `aria-live="polite"` region announcing stage changes and node metrics.
 - [ ] **Controlled stage prop & pausable walkthrough mode** — Support external controlled `stage` state, optional URL query/hash synchronization helper, and an `autoPlayMs` presentation loop that respects `prefers-reduced-motion`.
 - [ ] **Declarative isometric zone plates (`zones`)** — Support grouping nodes onto labeled isometric floor plates (e.g., Edge PoP, VPC, Availability Zone) rendered beneath the prism layer.
@@ -28,4 +30,4 @@ Planned milestones and incremental improvements for **[@roier/axon](https://gith
 ## Geometry Reliability & Releases
 
 - [ ] **Auto-layout overlap & label-clipping regression tests** — Expand `tests/geometry.test.ts` to test dense grids, negative coordinates, long pipe labels, and tight `viewBox` framing across wide and tall aspect ratios.
-- [ ] **`CHANGELOG.md` & `v1.1.0` release** — Add `CHANGELOG.md`, update `README.md` with CLI/schema/theme docs, verify `npm run prepublishOnly`, and tag `v1.1.0`.
+- [x] **`CHANGELOG.md` & `v1.1.0` release** — Added `CHANGELOG.md`, updated `README.md` with TypeScript Builder, theme, and animation docs, verified `npm run prepublishOnly`, and tagged `v1.1.0`.
