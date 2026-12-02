@@ -4,8 +4,8 @@
   "description": "Declarative JSON/YAML interactive isometric architecture diagrams with step-by-step storytelling and Risograph palettes",
   "type": "module",
   "license": "MIT",
-  "author": "Roier (https://roier.dev)",
-  "homepage": "https://roier.dev/lab#axon",
+  "author": "Roier (https://lab.roier.systems)",
+  "homepage": "https://lab.roier.systems/axon",
   "repository": {
     "type": "git",
     "url": "https://github.com/roier/axon.git"
