@@ -7,6 +7,7 @@ import {
 	EDGE_CACHING_YAML,
 	EVENT_CHECKOUT_JSON,
 	HEADLESS_MIGRATION_YAML,
+	defineAxonSpec,
 } from "../src/index.js";
 
 describe("AxonMap React SSR rendering", () => {
@@ -145,5 +146,84 @@ describe("AxonMap React SSR rendering", () => {
 		expect(staticHtml).not.toContain("<animateMotion");
 		expect(staticHtml).not.toContain('data-pipe-connecting="true"');
 		expect(staticHtml).toContain('class="axon-udp-static-dot"');
+	});
+
+	it("renders foreground .axon-ports-layer AFTER .axon-nodes-layer with visible origin and destination sockets", () => {
+		const html = renderToStaticMarkup(
+			createElement(AxonMap, {
+				spec: HEADLESS_MIGRATION_YAML,
+				initialStage: "edge-proxy",
+			}),
+		);
+		const nodesLayerIdx = html.indexOf('class="axon-nodes-layer"');
+		const portsLayerIdx = html.indexOf('class="axon-ports-layer"');
+		const labelsLayerIdx = html.indexOf('class="axon-pipe-labels-layer"');
+
+		expect(nodesLayerIdx).toBeGreaterThan(-1);
+		expect(portsLayerIdx).toBeGreaterThan(nodesLayerIdx);
+		expect(labelsLayerIdx).toBeGreaterThan(portsLayerIdx);
+		expect(html).toContain('data-port-role="origin"');
+		expect(html).toContain('data-port-role="destination"');
+	});
+
+	it("renders all 5 architectural shapes plus legacy hatch and destroyed ghost footprints via SSR", () => {
+		const spec = defineAxonSpec({
+			title: "All Shapes & Lifecycle",
+			nodes: [
+				{ id: "n-cube", title: "Gateway", palette: "cobalt", shape: "cube", x: 0, y: 0 },
+				{ id: "n-cyl", title: "Primary DB", palette: "emerald", shape: "cylinder", x: 1, y: 0 },
+				{ id: "n-stack", title: "SSR Replicas", palette: "plum", shape: "stack", count: 3, x: 2, y: 0 },
+				{ id: "n-shard", title: "Ledger Shards", palette: "amber", shape: "shard", count: 3, x: 3, y: 0 },
+				{ id: "n-cluster", title: "Edge Mesh", palette: "vermilion", shape: "cluster", count: 3, x: 4, y: 0 },
+				{ id: "n-old", title: "Old Monolith", palette: "ink", x: 1, y: 1 },
+				{ id: "n-gone", title: "Retired Cron", palette: "ink", x: 2, y: 1 },
+			],
+			pipes: [
+				{ id: "p1", from: "n-cube", to: "n-cyl", label: "SQL" },
+				{ id: "p2", from: "n-cyl", to: "n-stack", label: "Hydrate" },
+			],
+			stages: [
+				{
+					id: "full",
+					label: "01 Full",
+					headline: "All architectural shapes active",
+					summary: "Verifies cube, cylinder, stack, shard, cluster, legacy, and destroyed rendering.",
+					activeNodes: ["n-cube", "n-cyl", "n-stack", "n-shard", "n-cluster"],
+					legacyNodes: ["n-old"],
+					destroyedNodes: ["n-gone"],
+					activePipes: ["p1", "p2"],
+				},
+			],
+		});
+
+		const html = renderToStaticMarkup(createElement(AxonMap, { spec }));
+		expect(html).toContain('data-shape="cube"');
+		expect(html).toContain('data-shape="cylinder"');
+		expect(html).toContain('data-shape="stack"');
+		expect(html).toContain('data-shape="shard"');
+		expect(html).toContain('data-shape="cluster"');
+		expect(html).toContain('data-status="legacy" data-node-id="n-old"');
+		expect(html).toContain('class="axon-legacy-hatch"');
+		expect(html).toContain('data-status="destroyed" data-node-id="n-gone"');
+		expect(html).toContain('class="axon-ghost-footprint"');
+		expect(html).toContain("DECOMMISSIONED");
+
+		// Verify built-in headless migration Stage 3 (legacy) and Stage 4 (destroyed)
+		const stage3Html = renderToStaticMarkup(
+			createElement(AxonMap, {
+				spec: HEADLESS_MIGRATION_YAML,
+				initialStage: "strangler-cutover",
+			}),
+		);
+		expect(stage3Html).toContain('data-status="legacy" data-node-id="monolith"');
+
+		const stage4Html = renderToStaticMarkup(
+			createElement(AxonMap, {
+				spec: HEADLESS_MIGRATION_YAML,
+				initialStage: "headless-ssr",
+			}),
+		);
+		expect(stage4Html).toContain('data-status="destroyed" data-node-id="monolith"');
+		expect(stage4Html).toContain("DECOMMISSIONED");
 	});
 });

@@ -28,6 +28,15 @@ export type BuiltInPaletteName =
 
 export type AxonPaletteName = BuiltInPaletteName | (string & {});
 
+export type AxonNodeShape =
+	| "cube"
+	| "cylinder"
+	| "stack"
+	| "shard"
+	| "cluster";
+
+export type AxonShapeCount = 2 | 3 | 4;
+
 export interface AxonNode {
 	/** Unique identifier referenced by pipes and stages */
 	id: string;
@@ -39,6 +48,10 @@ export interface AxonNode {
 	badge?: string;
 	/** Built-in Risograph palette name or custom palette key */
 	palette: AxonPaletteName;
+	/** Architectural isometric silhouette (default: "cube") */
+	shape?: AxonNodeShape;
+	/** Repetition count for "stack" wafers, "shard" slices, or "cluster" sub-nodes (2 | 3 | 4, default: 3) */
+	count?: AxonShapeCount;
 	/** Isometric grid X (U-axis, travels down-right) */
 	x: number;
 	/** Isometric grid Y (V-axis, travels down-left) */
@@ -107,8 +120,12 @@ export interface AxonStage {
 	activeNodes: string[];
 	/** Node IDs rendered muted in standby Risograph palette */
 	standbyNodes?: string[];
+	/** Node IDs transitioning to deprecated/legacy state (muted palette + subtle diagonal top hatch) */
+	legacyNodes?: string[];
 	/** Node IDs rendered in danger palette to highlight bottlenecks/risk */
 	dangerNodes?: string[];
+	/** Node IDs decommissioned in this stage (triggers destroy effect from visible state, then leaves a dashed ghost footprint) */
+	destroyedNodes?: string[];
 	/** Pipe IDs currently transmitting in this stage */
 	activePipes: string[];
 	/** Optional stage highlight / architectural decision note */
@@ -154,8 +171,10 @@ export type AxonTheme = BuiltInThemeName | Partial<AxonThemeTokens>;
 
 export type AxonAnimationPreset = "crisp" | "smooth" | "dramatic" | "none";
 
+export type AxonDestroyEffect = "shatter" | "collapse" | "dissolve";
+
 /**
- * Configurable animation timing, easing, and spotlight choreography.
+ * Configurable animation timing, easing, lifecycle transitions, and spotlight choreography.
  * Always respects `prefers-reduced-motion: reduce`.
  */
 export interface AxonAnimationConfig {
@@ -175,6 +194,10 @@ export interface AxonAnimationConfig {
 	pipeFlowSpeedSec?: number;
 	/** Duration in milliseconds for directional pipe connect draw-in animation (default: 520) */
 	connectDurationMs?: number;
+	/** Decommission animation style when a visible node enters destroyedNodes (default: "shatter") */
+	destroyEffect?: AxonDestroyEffect;
+	/** Duration in milliseconds for the node decommission animation (default: 560) */
+	destroyDurationMs?: number;
 	/** Opacity applied to dimmed nodes during hover/click spotlight (0–1, default: 0.24) */
 	spotlightDimOpacity?: number;
 }
@@ -188,6 +211,8 @@ export interface ResolvedAxonAnimation {
 	easing: string;
 	pipeFlowSpeedSec: number;
 	connectDurationMs: number;
+	destroyEffect: AxonDestroyEffect;
+	destroyDurationMs: number;
 	spotlightDimOpacity: number;
 }
 
@@ -224,7 +249,13 @@ export type AxonSoundEvent =
 	| "zoom-in"
 	| "zoom-out";
 
-export type AxonNodeStatus = "active" | "standby" | "danger" | "hidden";
+export type AxonNodeStatus =
+	| "active"
+	| "standby"
+	| "legacy"
+	| "danger"
+	| "destroyed"
+	| "hidden";
 
 export interface AxonMapProps {
 	/** Parsed AxonSpec object or raw YAML / JSON specification string */

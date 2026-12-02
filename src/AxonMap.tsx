@@ -12,6 +12,7 @@ import {
 	type PrismGeometry,
 	computePipeRoute,
 	computePrismGeometry,
+	computeShapeMetrics,
 	expandViewBoxForRects,
 	resolvePipeLabelPlacements,
 	resolveViewBox,
@@ -22,11 +23,13 @@ import { parseAxonSpec } from "./parser.js";
 import { type ResolvedAxonTheme, resolveTheme } from "./themes.js";
 import type {
 	AxonAnimationConfig,
+	AxonDestroyEffect,
 	AxonMapProps,
 	AxonNode,
 	AxonNodeStatus,
 	AxonPipe,
 	AxonPipeTransport,
+	AxonShapeCount,
 	AxonSoundEvent,
 	AxonSpec,
 	AxonStage,
@@ -203,23 +206,43 @@ function InspectIcon() {
 function PortSocket({
 	pt,
 	color,
+	role,
 	active = true,
 }: {
 	pt: IsoPoint;
 	color: string;
+	role: "origin" | "destination";
 	active?: boolean;
 }) {
+	const isOrigin = role === "origin";
+	const outerR = active ? (isOrigin ? 5.2 : 4.9) : 3.6;
+	const ringR = active ? (isOrigin ? 4.2 : 4.0) : 3.0;
+	const coreR = active ? (isOrigin ? 2.1 : 1.45) : 1.1;
+
 	return (
-		<g aria-hidden="true">
+		<g
+			className="axon-port-socket"
+			data-port-role={role}
+			aria-hidden="true"
+		>
+			{/* Paper + ink halo ensures razor-sharp visibility on every dark or color-matched wall */}
 			<circle
 				cx={pt.x}
 				cy={pt.y}
-				r={active ? 4.2 : 3.2}
+				r={outerR}
+				fill="var(--axon-paper, #FFF9D9)"
+				stroke="var(--axon-prism-stroke, #1E120D)"
+				strokeWidth={active ? 1.05 : 0.85}
+			/>
+			<circle
+				cx={pt.x}
+				cy={pt.y}
+				r={ringR}
 				fill="var(--axon-paper, #FFF9D9)"
 				stroke={color}
-				strokeWidth={active ? 2 : 1.4}
+				strokeWidth={active ? 1.85 : 1.35}
 			/>
-			<circle cx={pt.x} cy={pt.y} r={active ? 1.8 : 1.2} fill={color} />
+			<circle cx={pt.x} cy={pt.y} r={coreR} fill={color} />
 		</g>
 	);
 }
@@ -240,10 +263,35 @@ function resolveStageIndex(
 }
 
 function getNodeStatus(stage: AxonStage, nodeId: string): AxonNodeStatus {
+	if (stage.destroyedNodes?.includes(nodeId)) return "destroyed";
 	if (stage.dangerNodes?.includes(nodeId)) return "danger";
 	if (stage.activeNodes.includes(nodeId)) return "active";
+	if (stage.legacyNodes?.includes(nodeId)) return "legacy";
 	if (stage.standbyNodes?.includes(nodeId)) return "standby";
 	return "hidden";
+}
+
+function isLiveStatus(status: AxonNodeStatus): boolean {
+	return (
+		status === "active" ||
+		status === "danger" ||
+		status === "standby" ||
+		status === "legacy"
+	);
+}
+
+function resolveEffectivePalette(
+	node: AxonNode,
+	status: AxonNodeStatus,
+	customPalettes?: Record<string, Partial<RisographPalette>>,
+): RisographPalette {
+	if (status === "danger") {
+		return resolvePalette("danger", customPalettes);
+	}
+	if (status === "standby" || status === "legacy") {
+		return resolvePalette("standby", customPalettes);
+	}
+	return resolvePalette(node.palette, customPalettes);
 }
 
 function getStageTone(stage: AxonStage): "danger" | "good" | "accent" | "ink" {
@@ -278,6 +326,594 @@ function resolvePipeColor(
 	return fromPalette.right;
 }
 
+function isoDiamondPoint(
+	cx: number,
+	cy: number,
+	w: number,
+	d: number,
+	u: number,
+	v: number,
+): IsoPoint {
+	return {
+		x: Number((cx + (u - v) * w).toFixed(2)),
+		y: Number((cy + (u + v - 1) * d).toFixed(2)),
+	};
+}
+
+function buildIsoBoxPaths(
+	cx: number,
+	cy: number,
+	w: number,
+	d: number,
+	h: number,
+): { top: string; left: string; right: string } {
+	return {
+		top: `M ${cx} ${cy - d} L ${cx + w} ${cy} L ${cx} ${cy + d} L ${cx - w} ${cy} Z`,
+		left: `M ${cx - w} ${cy} L ${cx} ${cy + d} L ${cx} ${cy + d + h} L ${cx - w} ${cy + h} Z`,
+		right: `M ${cx} ${cy + d} L ${cx + w} ${cy} L ${cx + w} ${cy + h} L ${cx} ${cy + d + h} Z`,
+	};
+}
+
+function getClusterSubCubeLayout(
+	count: AxonShapeCount,
+	w: number,
+	d: number,
+): { subW: number; subD: number; subH: number; uv: Array<[number, number]> } {
+	if (count === 2) {
+		return {
+			subW: Number((w * 0.19).toFixed(2)),
+			subD: Number((d * 0.19).toFixed(2)),
+			subH: 11,
+			uv: [
+				[0.3, 0.5],
+				[0.5, 0.3],
+			],
+		};
+	}
+	if (count === 4) {
+		return {
+			subW: Number((w * 0.155).toFixed(2)),
+			subD: Number((d * 0.155).toFixed(2)),
+			subH: 10,
+			uv: [
+				[0.24, 0.24],
+				[0.24, 0.48],
+				[0.48, 0.24],
+				[0.42, 0.42],
+			],
+		};
+	}
+	return {
+		subW: Number((w * 0.175).toFixed(2)),
+		subD: Number((d * 0.175).toFixed(2)),
+		subH: 11,
+		uv: [
+			[0.27, 0.27],
+			[0.28, 0.5],
+			[0.5, 0.28],
+		],
+	};
+}
+
+interface DestroyShardSpec {
+	points: string;
+	fillKey: "top" | "left" | "right";
+	dx: number;
+	dy: number;
+	rot: number;
+	delayMs: number;
+}
+
+function buildDestroyShards(
+	cx: number,
+	cy: number,
+	w: number,
+	d: number,
+	h: number,
+): DestroyShardSpec[] {
+	const sw = Number((w * 0.42).toFixed(1));
+	const sd = Number((d * 0.42).toFixed(1));
+	const sh = Number((Math.min(h, 30) * 0.52).toFixed(1));
+	return [
+		{
+			points: `${cx - sw * 0.9},${cy - sd * 0.2} ${cx - sw * 0.1},${cy - sd * 0.95} ${cx + sw * 0.25},${cy - sd * 0.25} ${cx - sw * 0.4},${cy + sd * 0.15}`,
+			fillKey: "top",
+			dx: -24,
+			dy: -34,
+			rot: -18,
+			delayMs: 0,
+		},
+		{
+			points: `${cx + sw * 0.05},${cy - sd * 0.9} ${cx + sw * 0.95},${cy - sd * 0.15} ${cx + sw * 0.35},${cy + sd * 0.2} ${cx - sw * 0.08},${cy - sd * 0.25}`,
+			fillKey: "top",
+			dx: 26,
+			dy: -30,
+			rot: 22,
+			delayMs: 22,
+		},
+		{
+			points: `${cx - sw * 0.85},${cy + sd * 0.1} ${cx - sw * 0.12},${cy + sd * 0.65} ${cx - sw * 0.12},${cy + sd * 0.65 + sh} ${cx - sw * 0.85},${cy + sd * 0.1 + sh}`,
+			fillKey: "left",
+			dx: -32,
+			dy: 8,
+			rot: -26,
+			delayMs: 14,
+		},
+		{
+			points: `${cx + sw * 0.1},${cy + sd * 0.62} ${cx + sw * 0.88},${cy + sd * 0.08} ${cx + sw * 0.88},${cy + sd * 0.08 + sh} ${cx + sw * 0.1},${cy + sd * 0.62 + sh}`,
+			fillKey: "right",
+			dx: 32,
+			dy: 10,
+			rot: 24,
+			delayMs: 18,
+		},
+		{
+			points: `${cx - sw * 0.32},${cy + sd * 0.05} ${cx + sw * 0.32},${cy + sd * 0.05} ${cx},${cy + sd * 0.82}`,
+			fillKey: "top",
+			dx: 0,
+			dy: -42,
+			rot: 14,
+			delayMs: 32,
+		},
+		{
+			points: `${cx - sw * 0.22},${cy + sd * 0.52} ${cx + sw * 0.22},${cy + sd * 0.52} ${cx + sw * 0.12},${cy + sd * 0.52 + sh * 0.9} ${cx - sw * 0.18},${cy + sd * 0.52 + sh * 0.9}`,
+			fillKey: "left",
+			dx: -10,
+			dy: 24,
+			rot: -15,
+			delayMs: 36,
+		},
+	];
+}
+
+function RisographShapeBody({
+	prism,
+	palette,
+	strokeColor,
+	highlighted,
+	isLegacy,
+	shadowFilterId,
+	shadowActiveFilterId,
+	legacyHatchPatternId,
+	includeShadows = true,
+}: {
+	prism: PrismGeometry;
+	palette: RisographPalette;
+	strokeColor: string;
+	highlighted: boolean;
+	isLegacy: boolean;
+	shadowFilterId: string;
+	shadowActiveFilterId: string;
+	legacyHatchPatternId: string;
+	includeShadows?: boolean;
+}) {
+	const { center, w, d, h, shape, count, visualHeight } = prism;
+	const cx = center.x;
+	const cy = center.y;
+	const sw = highlighted ? 2.1 : 1.75;
+	const shadowFilter = highlighted
+		? `url(#${shadowActiveFilterId})`
+		: `url(#${shadowFilterId})`;
+
+	if (shape === "cylinder") {
+		const rx = Number((w * 0.88).toFixed(2));
+		const ry = Number((d * 0.88).toFixed(2));
+		const cylH = visualHeight;
+		const leftWall = `M ${cx - rx} ${cy} A ${rx} ${ry} 0 0 0 ${cx} ${cy + ry} L ${cx} ${cy + ry + cylH} A ${rx} ${ry} 0 0 1 ${cx - rx} ${cy + cylH} Z`;
+		const rightWall = `M ${cx} ${cy + ry} A ${rx} ${ry} 0 0 0 ${cx + rx} ${cy} L ${cx + rx} ${cy + cylH} A ${rx} ${ry} 0 0 1 ${cx} ${cy + ry + cylH} Z`;
+		const outerSilhouette = `M ${cx - rx} ${cy} L ${cx - rx} ${cy + cylH} A ${rx} ${ry} 0 0 0 ${cx + rx} ${cy + cylH} L ${cx + rx} ${cy}`;
+		const groove1Y = Number((cy + cylH * 0.36).toFixed(2));
+		const groove2Y = Number((cy + cylH * 0.68).toFixed(2));
+		const groove1 = `M ${cx - rx} ${groove1Y} A ${rx} ${ry} 0 0 0 ${cx + rx} ${groove1Y}`;
+		const groove2 = `M ${cx - rx} ${groove2Y} A ${rx} ${ry} 0 0 0 ${cx + rx} ${groove2Y}`;
+
+		return (
+			<g data-shape="cylinder">
+				{includeShadows ? (
+					<>
+						<ellipse
+							cx={cx + 5}
+							cy={cy + cylH + 2}
+							rx={rx}
+							ry={ry}
+							fill="var(--axon-ink, #1E120D)"
+							filter={shadowFilter}
+						/>
+						<ellipse
+							cx={cx}
+							cy={cy + cylH + 1}
+							rx={rx + 1}
+							ry={ry + 0.8}
+							fill="var(--axon-ink, #1E120D)"
+							opacity="0.16"
+						/>
+					</>
+				) : null}
+				<path className="axon-face" d={leftWall} fill={palette.left} stroke="none" />
+				<path className="axon-face" d={rightWall} fill={palette.right} stroke="none" />
+				<path
+					d={groove1}
+					fill="none"
+					stroke={strokeColor}
+					strokeWidth="1.15"
+					strokeOpacity="0.42"
+				/>
+				<path
+					d={groove2}
+					fill="none"
+					stroke={strokeColor}
+					strokeWidth="1.15"
+					strokeOpacity="0.34"
+				/>
+				<path
+					className="axon-face"
+					d={outerSilhouette}
+					fill="none"
+					stroke={strokeColor}
+					strokeWidth={sw}
+					strokeLinejoin="round"
+				/>
+				<ellipse
+					className="axon-face axon-face-top"
+					cx={cx}
+					cy={cy}
+					rx={rx}
+					ry={ry}
+					fill={palette.top}
+					stroke={strokeColor}
+					strokeWidth={sw}
+				/>
+				{isLegacy ? (
+					<ellipse
+						className="axon-legacy-hatch"
+						cx={cx}
+						cy={cy}
+						rx={rx - 1}
+						ry={ry - 0.8}
+						fill={`url(#${legacyHatchPatternId})`}
+						pointerEvents="none"
+					/>
+				) : null}
+			</g>
+		);
+	}
+
+	const floorShadow = `M ${cx + 5} ${cy + visualHeight - d + 2} L ${cx + w + 5} ${cy + visualHeight + 2} L ${cx + 5} ${cy + d + visualHeight + 2} L ${cx - w + 5} ${cy + visualHeight + 2} Z`;
+	const aoContact = `M ${cx} ${cy + visualHeight - d + 1} L ${cx + w + 1} ${cy + visualHeight + 1} L ${cx} ${cy + d + visualHeight + 1.5} L ${cx - w - 1} ${cy + visualHeight + 1} Z`;
+
+	if (shape === "stack") {
+		const { slabH, slabGap } = computeShapeMetrics("stack", count, h);
+		const stepY = slabH + slabGap;
+		const indices = Array.from({ length: count }, (_, idx) => count - 1 - idx);
+
+		return (
+			<g data-shape="stack" data-shape-count={count}>
+				{includeShadows ? (
+					<>
+						<path
+							d={floorShadow}
+							fill="var(--axon-ink, #1E120D)"
+							filter={shadowFilter}
+						/>
+						<path
+							d={aoContact}
+							fill="var(--axon-ink, #1E120D)"
+							opacity="0.16"
+						/>
+					</>
+				) : null}
+				{indices.map((tierIdx) => {
+					const wy = cy + tierIdx * stepY;
+					const box = buildIsoBoxPaths(cx, wy, w, d, slabH);
+					const tierSw = tierIdx === 0 ? sw : highlighted ? 1.85 : 1.55;
+					const shadowW = Number((w * 0.86).toFixed(2));
+					const shadowD = Number((d * 0.86).toFixed(2));
+					const interShadow = `M ${cx} ${wy - shadowD} L ${cx + shadowW} ${wy} L ${cx} ${wy + shadowD} L ${cx - shadowW} ${wy} Z`;
+
+					return (
+						<g key={`tier-${tierIdx}`}>
+							<path
+								className="axon-face"
+								d={box.left}
+								fill={palette.left}
+								stroke={strokeColor}
+								strokeWidth={tierSw}
+								strokeLinejoin="round"
+							/>
+							<path
+								className="axon-face"
+								d={box.right}
+								fill={palette.right}
+								stroke={strokeColor}
+								strokeWidth={tierSw}
+								strokeLinejoin="round"
+							/>
+							<path
+								className={
+									tierIdx === 0 ? "axon-face axon-face-top" : "axon-face"
+								}
+								d={box.top}
+								fill={palette.top}
+								stroke={strokeColor}
+								strokeWidth={tierSw}
+								strokeLinejoin="round"
+							/>
+							{tierIdx > 0 ? (
+								<path
+									d={interShadow}
+									fill="var(--axon-ink, #1E120D)"
+									opacity="0.14"
+									pointerEvents="none"
+								/>
+							) : null}
+							{tierIdx === 0 && isLegacy ? (
+								<path
+									className="axon-legacy-hatch"
+									d={box.top}
+									fill={`url(#${legacyHatchPatternId})`}
+									pointerEvents="none"
+								/>
+							) : null}
+						</g>
+					);
+				})}
+			</g>
+		);
+	}
+
+	if (shape === "shard") {
+		const shardH = visualHeight;
+		const gapU = count === 4 ? 0.032 : 0.04;
+		const sliceSw = highlighted ? 1.95 : 1.6;
+
+		return (
+			<g data-shape="shard" data-shape-count={count}>
+				{includeShadows ? (
+					<>
+						<path
+							d={floorShadow}
+							fill="var(--axon-ink, #1E120D)"
+							filter={shadowFilter}
+						/>
+						<path
+							d={aoContact}
+							fill="var(--axon-ink, #1E120D)"
+							opacity="0.16"
+						/>
+					</>
+				) : null}
+				{Array.from({ length: count }, (_, i) => {
+					const u0 = i === 0 ? 0 : i / count + gapU / 2;
+					const u1 = i === count - 1 ? 1 : (i + 1) / count - gapU / 2;
+					const p00 = isoDiamondPoint(cx, cy, w, d, u0, 0);
+					const p10 = isoDiamondPoint(cx, cy, w, d, u1, 0);
+					const p11 = isoDiamondPoint(cx, cy, w, d, u1, 1);
+					const p01 = isoDiamondPoint(cx, cy, w, d, u0, 1);
+
+					const topPath = `M ${p00.x} ${p00.y} L ${p10.x} ${p10.y} L ${p11.x} ${p11.y} L ${p01.x} ${p01.y} Z`;
+					const leftPath = `M ${p01.x} ${p01.y} L ${p11.x} ${p11.y} L ${p11.x} ${p11.y + shardH} L ${p01.x} ${p01.y + shardH} Z`;
+					const rightPath = `M ${p11.x} ${p11.y} L ${p10.x} ${p10.y} L ${p10.x} ${p10.y + shardH} L ${p11.x} ${p11.y + shardH} Z`;
+
+					return (
+						<g key={`shard-${i}`}>
+							<path
+								className="axon-face"
+								d={leftPath}
+								fill={palette.left}
+								stroke={strokeColor}
+								strokeWidth={sliceSw}
+								strokeLinejoin="round"
+							/>
+							<path
+								className="axon-face"
+								d={rightPath}
+								fill={palette.right}
+								stroke={strokeColor}
+								strokeWidth={sliceSw}
+								strokeLinejoin="round"
+							/>
+							<path
+								className="axon-face axon-face-top"
+								d={topPath}
+								fill={palette.top}
+								stroke={strokeColor}
+								strokeWidth={sliceSw}
+								strokeLinejoin="round"
+							/>
+							{isLegacy ? (
+								<path
+									className="axon-legacy-hatch"
+									d={topPath}
+									fill={`url(#${legacyHatchPatternId})`}
+									pointerEvents="none"
+								/>
+							) : null}
+						</g>
+					);
+				})}
+			</g>
+		);
+	}
+
+	if (shape === "cluster") {
+		const plinthH = visualHeight;
+		const plinth = buildIsoBoxPaths(cx, cy, w, d, plinthH);
+		const layout = getClusterSubCubeLayout(count, w, d);
+		const subBases = layout.uv.map(([u, v]) =>
+			isoDiamondPoint(cx, cy, w, d, u, v),
+		);
+
+		return (
+			<g data-shape="cluster" data-shape-count={count}>
+				{includeShadows ? (
+					<>
+						<path
+							d={floorShadow}
+							fill="var(--axon-ink, #1E120D)"
+							filter={shadowFilter}
+						/>
+						<path
+							d={aoContact}
+							fill="var(--axon-ink, #1E120D)"
+							opacity="0.16"
+						/>
+					</>
+				) : null}
+				<path
+					className="axon-face"
+					d={plinth.left}
+					fill={palette.left}
+					stroke={strokeColor}
+					strokeWidth={sw}
+					strokeLinejoin="round"
+				/>
+				<path
+					className="axon-face"
+					d={plinth.right}
+					fill={palette.right}
+					stroke={strokeColor}
+					strokeWidth={sw}
+					strokeLinejoin="round"
+				/>
+				<path
+					className="axon-face axon-face-top"
+					d={plinth.top}
+					fill={palette.top}
+					stroke={strokeColor}
+					strokeWidth={sw}
+					strokeLinejoin="round"
+				/>
+				{isLegacy ? (
+					<path
+						className="axon-legacy-hatch"
+						d={plinth.top}
+						fill={`url(#${legacyHatchPatternId})`}
+						pointerEvents="none"
+					/>
+				) : null}
+
+				{/* Subtle intra-cluster mesh traces across the plinth */}
+				{subBases.length >= 2
+					? subBases.slice(1).map((pt, idx) => (
+							<line
+								key={`mesh-${idx}`}
+								x1={subBases[0].x}
+								y1={subBases[0].y}
+								x2={pt.x}
+								y2={pt.y}
+								stroke={palette.right}
+								strokeWidth="1.15"
+								strokeOpacity="0.45"
+								strokeDasharray="2.5 2.5"
+								pointerEvents="none"
+							/>
+						))
+					: null}
+
+				{/* Compact raised isometric sub-cubes sorted back-to-front */}
+				{subBases.map((basePt, idx) => {
+					const topY = Number((basePt.y - layout.subH).toFixed(2));
+					const sub = buildIsoBoxPaths(
+						basePt.x,
+						topY,
+						layout.subW,
+						layout.subD,
+						layout.subH,
+					);
+					const subShadow = `M ${basePt.x + 2} ${basePt.y - layout.subD + 1.5} L ${basePt.x + layout.subW + 2} ${basePt.y + 1.5} L ${basePt.x + 2} ${basePt.y + layout.subD + 1.5} L ${basePt.x - layout.subW + 2} ${basePt.y + 1.5} Z`;
+					return (
+						<g key={`sub-${idx}`}>
+							<path
+								d={subShadow}
+								fill="var(--axon-ink, #1E120D)"
+								opacity="0.18"
+								pointerEvents="none"
+							/>
+							<path
+								className="axon-face"
+								d={sub.left}
+								fill={palette.left}
+								stroke={strokeColor}
+								strokeWidth="1.35"
+								strokeLinejoin="round"
+							/>
+							<path
+								className="axon-face"
+								d={sub.right}
+								fill={palette.right}
+								stroke={strokeColor}
+								strokeWidth="1.35"
+								strokeLinejoin="round"
+							/>
+							<path
+								className="axon-face"
+								d={sub.top}
+								fill={palette.top}
+								stroke={strokeColor}
+								strokeWidth="1.35"
+								strokeLinejoin="round"
+							/>
+						</g>
+					);
+				})}
+			</g>
+		);
+	}
+
+	// Default: "cube" 3-face Risograph isometric prism
+	const cube = buildIsoBoxPaths(cx, cy, w, d, h);
+	return (
+		<g data-shape="cube">
+			{includeShadows ? (
+				<>
+					<path
+						d={floorShadow}
+						fill="var(--axon-ink, #1E120D)"
+						filter={shadowFilter}
+					/>
+					<path
+						d={aoContact}
+						fill="var(--axon-ink, #1E120D)"
+						opacity="0.16"
+					/>
+				</>
+			) : null}
+			<path
+				className="axon-face"
+				d={cube.left}
+				fill={palette.left}
+				stroke={strokeColor}
+				strokeWidth={sw}
+				strokeLinejoin="round"
+			/>
+			<path
+				className="axon-face"
+				d={cube.right}
+				fill={palette.right}
+				stroke={strokeColor}
+				strokeWidth={sw}
+				strokeLinejoin="round"
+			/>
+			<path
+				className="axon-face axon-face-top"
+				d={cube.top}
+				fill={palette.top}
+				stroke={strokeColor}
+				strokeWidth={sw}
+				strokeLinejoin="round"
+			/>
+			{isLegacy ? (
+				<path
+					className="axon-legacy-hatch"
+					d={cube.top}
+					fill={`url(#${legacyHatchPatternId})`}
+					pointerEvents="none"
+				/>
+			) : null}
+		</g>
+	);
+}
+
 function RisographPrism({
 	prism,
 	palette,
@@ -285,10 +921,15 @@ function RisographPrism({
 	highlighted,
 	dimmed,
 	entering,
+	deprecating,
+	destroyingPalette,
+	destroySeq,
+	destroyEffect,
 	enterDelayMs,
 	interactive,
 	shadowFilterId,
 	shadowActiveFilterId,
+	legacyHatchPatternId,
 	onHover,
 	onSelect,
 }: {
@@ -298,22 +939,21 @@ function RisographPrism({
 	highlighted: boolean;
 	dimmed: boolean;
 	entering: boolean;
+	deprecating: boolean;
+	destroyingPalette: RisographPalette | null;
+	destroySeq: number;
+	destroyEffect: AxonDestroyEffect;
 	enterDelayMs: number;
 	interactive: boolean;
 	shadowFilterId: string;
 	shadowActiveFilterId: string;
+	legacyHatchPatternId: string;
 	onHover: (id: string | null) => void;
 	onSelect: (prism: PrismGeometry) => void;
 }) {
-	const { node, center, w, d, h } = prism;
+	const { node, center, w, d, shape, visualHeight, topLift } = prism;
 	const cx = center.x;
 	const cy = center.y;
-
-	const topFace = `M ${cx} ${cy - d} L ${cx + w} ${cy} L ${cx} ${cy + d} L ${cx - w} ${cy} Z`;
-	const leftFace = `M ${cx - w} ${cy} L ${cx} ${cy + d} L ${cx} ${cy + d + h} L ${cx - w} ${cy + h} Z`;
-	const rightFace = `M ${cx} ${cy + d} L ${cx + w} ${cy} L ${cx + w} ${cy + h} L ${cx} ${cy + d + h} Z`;
-	const floorShadow = `M ${cx + 5} ${cy + h - d + 2} L ${cx + w + 5} ${cy + h + 2} L ${cx + 5} ${cy + d + h + 2} L ${cx - w + 5} ${cy + h + 2} Z`;
-	const aoContact = `M ${cx} ${cy + h - d + 1} L ${cx + w + 1} ${cy + h + 1} L ${cx} ${cy + d + h + 1.5} L ${cx - w - 1} ${cy + h + 1} Z`;
 
 	const strokeColor = highlighted
 		? "var(--axon-accent, #FE5226)"
@@ -328,12 +968,187 @@ function RisographPrism({
 	const titleFontSize =
 		node.title.length > 18 ? "9.8" : node.title.length > 14 ? "10.5" : "11.4";
 
+	const badgeY =
+		shape === "cylinder"
+			? cy - d * 0.88 - 16
+			: cy - d - topLift - 16;
+	const titleY = shape === "cluster" ? cy + d * 0.44 : cy + 4;
+	const subtitleY =
+		shape === "cylinder"
+			? cy + d * 0.88 + visualHeight + 18
+			: cy + d + visualHeight + 18;
+	const needsTitleHalo = shape === "shard" || shape === "cluster";
+
 	const enterStyle = entering
 		? ({ "--axon-enter-delay": `${enterDelayMs}ms` } as CSSProperties)
 		: undefined;
 
+	const shellClasses = [
+		"axon-node-shell",
+		deprecating ? "axon-node--deprecating" : "",
+	]
+		.filter(Boolean)
+		.join(" ");
+
+	const ghostBaseY = cy + visualHeight;
+	const ghostDiamond = `M ${cx} ${ghostBaseY - d} L ${cx + w} ${ghostBaseY} L ${cx} ${ghostBaseY + d} L ${cx - w} ${ghostBaseY} Z`;
+	const destroyShards =
+		destroyingPalette && destroyEffect === "shatter"
+			? buildDestroyShards(cx, cy, w, d, visualHeight)
+			: [];
+
+	if (status === "destroyed") {
+		return (
+			<g
+				className={shellClasses}
+				data-status="destroyed"
+				data-node-id={node.id}
+				data-shape={shape}
+			>
+				<g
+					className={interactive ? "axon-node-interactive" : undefined}
+					role={interactive ? "button" : undefined}
+					tabIndex={interactive ? 0 : undefined}
+					aria-label={`${node.title} — Decommissioned`}
+					onMouseEnter={interactive ? () => onHover(node.id) : undefined}
+					onMouseLeave={interactive ? () => onHover(null) : undefined}
+					onFocus={interactive ? () => onHover(node.id) : undefined}
+					onBlur={interactive ? () => onHover(null) : undefined}
+					onClick={interactive ? () => onSelect(prism) : undefined}
+					onKeyDown={
+						interactive
+							? (e) => {
+									if (e.key === "Enter" || e.key === " ") {
+										e.preventDefault();
+										onSelect(prism);
+									}
+								}
+							: undefined
+					}
+				>
+					<g
+						className="axon-spotlight axon-node-ghost"
+						data-dimmed={dimmed ? "true" : "false"}
+					>
+						{/* Decommissioned dashed ghost footprint on the isometric grid */}
+						{shape === "cylinder" ? (
+							<ellipse
+								className="axon-ghost-footprint"
+								cx={cx}
+								cy={ghostBaseY}
+								rx={Number((w * 0.88).toFixed(2))}
+								ry={Number((d * 0.88).toFixed(2))}
+								fill={`url(#${legacyHatchPatternId})`}
+								stroke={strokeColor}
+								strokeWidth="1.45"
+								strokeDasharray="5 4"
+							/>
+						) : (
+							<path
+								className="axon-ghost-footprint"
+								d={ghostDiamond}
+								fill={`url(#${legacyHatchPatternId})`}
+								stroke={strokeColor}
+								strokeWidth="1.45"
+								strokeDasharray="5 4"
+								strokeLinejoin="round"
+							/>
+						)}
+
+						{/* Quiet architectural reticle + retired title inside ghost footprint */}
+						<text
+							x={cx}
+							y={ghostBaseY - 1}
+							textAnchor="middle"
+							fontFamily={SVG_SANS_FONT}
+							fontSize="9.6"
+							fontWeight="700"
+							fill="var(--axon-muted, #7B6558)"
+							opacity="0.82"
+						>
+							{node.title}
+						</text>
+						<text
+							x={cx}
+							y={ghostBaseY + 11}
+							textAnchor="middle"
+							fontFamily={SVG_MONO_FONT}
+							fontSize="7.6"
+							fontWeight="700"
+							letterSpacing="0.08em"
+							fill="var(--axon-muted, #7B6558)"
+							opacity="0.72"
+						>
+							DECOMMISSIONED
+						</text>
+					</g>
+				</g>
+
+				{/* Geometric Risograph destruction transition overlay when transitioning visible -> destroyed */}
+				{destroyingPalette ? (
+					<g
+						key={`destroy-${node.id}-${destroySeq}`}
+						className="axon-node-destroy-fx"
+						data-destroy-effect={destroyEffect}
+						aria-hidden="true"
+						pointerEvents="none"
+					>
+						<g
+							className="axon-node-destroy-body"
+							data-destroy-effect={destroyEffect}
+							style={
+								{
+									transformOrigin: `${cx}px ${cy + visualHeight * 0.6}px`,
+								} as CSSProperties
+							}
+						>
+							<RisographShapeBody
+								prism={prism}
+								palette={destroyingPalette}
+								strokeColor="var(--axon-prism-stroke, #1E120D)"
+								highlighted={false}
+								isLegacy={false}
+								shadowFilterId={shadowFilterId}
+								shadowActiveFilterId={shadowActiveFilterId}
+								legacyHatchPatternId={legacyHatchPatternId}
+								includeShadows={false}
+							/>
+						</g>
+						{destroyEffect === "shatter"
+							? destroyShards.map((shard, idx) => (
+									<polygon
+										key={`shard-${idx}`}
+										className="axon-destroy-shard"
+										points={shard.points}
+										fill={destroyingPalette[shard.fillKey]}
+										stroke="var(--axon-prism-stroke, #1E120D)"
+										strokeWidth="1.45"
+										strokeLinejoin="round"
+										style={
+											{
+												transformOrigin: `${cx}px ${cy}px`,
+												"--axon-shard-dx": `${shard.dx}px`,
+												"--axon-shard-dy": `${shard.dy}px`,
+												"--axon-shard-rot": `${shard.rot}deg`,
+												"--axon-shard-delay": `${shard.delayMs}ms`,
+											} as CSSProperties
+										}
+									/>
+								))
+							: null}
+					</g>
+				) : null}
+			</g>
+		);
+	}
+
 	return (
-		<g className="axon-node-shell" data-status={status} data-node-id={node.id}>
+		<g
+			className={shellClasses}
+			data-status={status}
+			data-node-id={node.id}
+			data-shape={shape}
+		>
 			<g className={entering ? "axon-node-enter" : undefined} style={enterStyle}>
 				<g
 					className={interactive ? "axon-node-interactive" : undefined}
@@ -363,7 +1178,7 @@ function RisographPrism({
 						{node.badge ? (
 							<rect
 								x={cx - badgeWidth / 2}
-								y={cy - d - 26}
+								y={badgeY - 10}
 								width={badgeWidth}
 								height={28}
 								fill="transparent"
@@ -372,58 +1187,27 @@ function RisographPrism({
 						{node.subtitle ? (
 							<rect
 								x={cx - subtitleBridgeWidth / 2}
-								y={cy + d + h - 4}
+								y={subtitleY - 22}
 								width={subtitleBridgeWidth}
 								height={30}
 								fill="transparent"
 							/>
 						) : null}
 
-						{/* Grounded cast shadow & ambient occlusion */}
-						<path
-							d={floorShadow}
-							fill="var(--axon-ink, #1E120D)"
-							filter={
-								highlighted
-									? `url(#${shadowActiveFilterId})`
-									: `url(#${shadowFilterId})`
-							}
-						/>
-						<path
-							d={aoContact}
-							fill="var(--axon-ink, #1E120D)"
-							opacity="0.16"
-						/>
-
-						{/* 3-face Risograph isometric prism */}
-						<path
-							className="axon-face"
-							d={leftFace}
-							fill={palette.left}
-							stroke={strokeColor}
-							strokeWidth={highlighted ? 2.1 : 1.75}
-							strokeLinejoin="round"
-						/>
-						<path
-							className="axon-face"
-							d={rightFace}
-							fill={palette.right}
-							stroke={strokeColor}
-							strokeWidth={highlighted ? 2.1 : 1.75}
-							strokeLinejoin="round"
-						/>
-						<path
-							className="axon-face axon-face-top"
-							d={topFace}
-							fill={palette.top}
-							stroke={strokeColor}
-							strokeWidth={highlighted ? 2.1 : 1.75}
-							strokeLinejoin="round"
+						<RisographShapeBody
+							prism={prism}
+							palette={palette}
+							strokeColor={strokeColor}
+							highlighted={highlighted}
+							isLegacy={status === "legacy"}
+							shadowFilterId={shadowFilterId}
+							shadowActiveFilterId={shadowActiveFilterId}
+							legacyHatchPatternId={legacyHatchPatternId}
 						/>
 
 						{/* Floating pill badge */}
 						{node.badge ? (
-							<g transform={`translate(${cx}, ${cy - d - 16})`}>
+							<g transform={`translate(${cx}, ${badgeY})`}>
 								<rect
 									x={-badgeWidth / 2}
 									y="-9"
@@ -451,13 +1235,17 @@ function RisographPrism({
 						{/* Crisp top-face node title */}
 						<text
 							x={cx}
-							y={cy + 4}
+							y={titleY}
 							textAnchor="middle"
 							fontFamily={SVG_SANS_FONT}
 							fontSize={titleFontSize}
 							fontWeight="800"
 							letterSpacing="0.015em"
 							fill={palette.titleColor}
+							paintOrder={needsTitleHalo ? "stroke" : undefined}
+							stroke={needsTitleHalo ? palette.top : undefined}
+							strokeWidth={needsTitleHalo ? "3.4" : undefined}
+							strokeLinejoin={needsTitleHalo ? "round" : undefined}
 						>
 							{node.title}
 						</text>
@@ -466,7 +1254,7 @@ function RisographPrism({
 						{node.subtitle ? (
 							<text
 								x={cx}
-								y={cy + d + h + 18}
+								y={subtitleY}
 								textAnchor="middle"
 								fontFamily={SVG_MONO_FONT}
 								fontSize="9.4"
@@ -540,38 +1328,114 @@ function AxonMapCanvas({
 
 	const currentStage = spec.stages[stageIndex] ?? spec.stages[0];
 
-	// Track newly entering nodes across stage transitions for crisp drop-in animation
-	const prevVisibleRef = useRef<Set<string> | null>(null);
+	// Track node lifecycle transitions across stages: drop-in, active->legacy settle, and visible->destroyed shatter
+	const prevNodeStatusRef = useRef<Map<string, AxonNodeStatus> | null>(null);
 	const prevStageIdRef = useRef<string>(currentStage.id);
 	const [enteringNodeIds, setEnteringNodeIds] = useState<Set<string>>(
 		() => new Set(),
 	);
+	const [deprecatingNodeIds, setDeprecatingNodeIds] = useState<Set<string>>(
+		() => new Set(),
+	);
+	const [destroyingNodes, setDestroyingNodes] = useState<
+		Map<string, { seq: number; palette: RisographPalette }>
+	>(() => new Map());
+	const destroySeqRef = useRef<number>(0);
 
 	const visibleNodeSet = useMemo(() => {
 		const set = new Set<string>(currentStage.activeNodes);
 		for (const id of currentStage.standbyNodes ?? []) set.add(id);
+		for (const id of currentStage.legacyNodes ?? []) set.add(id);
 		for (const id of currentStage.dangerNodes ?? []) set.add(id);
 		return set;
 	}, [currentStage]);
 
 	useEffect(() => {
-		if (prevVisibleRef.current === null) {
-			prevVisibleRef.current = new Set(visibleNodeSet);
+		const nextStatuses = new Map<string, AxonNodeStatus>();
+		for (const node of spec.nodes) {
+			nextStatuses.set(node.id, getNodeStatus(currentStage, node.id));
+		}
+
+		if (prevNodeStatusRef.current === null) {
+			prevNodeStatusRef.current = nextStatuses;
 			prevStageIdRef.current = currentStage.id;
 			return;
 		}
+
 		if (prevStageIdRef.current !== currentStage.id) {
+			const prevStatuses = prevNodeStatusRef.current;
 			const newlyEntered = new Set<string>();
-			for (const id of visibleNodeSet) {
-				if (!prevVisibleRef.current.has(id)) {
-					newlyEntered.add(id);
+			const newlyDeprecating = new Set<string>();
+			const newlyDestroying = new Map<
+				string,
+				{ seq: number; palette: RisographPalette }
+			>();
+
+			for (const node of spec.nodes) {
+				const prevStatus = prevStatuses.get(node.id) ?? "hidden";
+				const nextStatus = nextStatuses.get(node.id) ?? "hidden";
+
+				if (!isLiveStatus(prevStatus) && isLiveStatus(nextStatus)) {
+					newlyEntered.add(node.id);
+				}
+				if (
+					(prevStatus === "active" || prevStatus === "danger") &&
+					nextStatus === "legacy"
+				) {
+					newlyDeprecating.add(node.id);
+				}
+				if (
+					resolvedAnimation.enabled &&
+					isLiveStatus(prevStatus) &&
+					nextStatus === "destroyed"
+				) {
+					destroySeqRef.current += 1;
+					newlyDestroying.set(node.id, {
+						seq: destroySeqRef.current,
+						palette: resolveEffectivePalette(node, prevStatus, spec.palettes),
+					});
 				}
 			}
+
 			setEnteringNodeIds(newlyEntered);
-			prevVisibleRef.current = new Set(visibleNodeSet);
+			setDeprecatingNodeIds(newlyDeprecating);
+			setDestroyingNodes(newlyDestroying);
+
+			prevNodeStatusRef.current = nextStatuses;
 			prevStageIdRef.current = currentStage.id;
+
+			const timers: number[] = [];
+			if (newlyDeprecating.size > 0) {
+				timers.push(
+					window.setTimeout(() => {
+						setDeprecatingNodeIds(new Set());
+					}, 520),
+				);
+			}
+			if (newlyDestroying.size > 0) {
+				timers.push(
+					window.setTimeout(
+						() => {
+							setDestroyingNodes(new Map());
+						},
+						Math.max(260, resolvedAnimation.destroyDurationMs + 100),
+					),
+				);
+			}
+			if (timers.length > 0) {
+				return () => {
+					for (const t of timers) window.clearTimeout(t);
+				};
+			}
 		}
-	}, [currentStage.id, visibleNodeSet]);
+		return undefined;
+	}, [
+		currentStage,
+		resolvedAnimation.destroyDurationMs,
+		resolvedAnimation.enabled,
+		spec.nodes,
+		spec.palettes,
+	]);
 
 	const activePipeSet = useMemo(
 		() => new Set(currentStage.activePipes),
@@ -999,11 +1863,11 @@ function AxonMapCanvas({
 		: null;
 
 	const inspectedPalette = inspectedNode
-		? getNodeStatus(currentStage, inspectedNode.id) === "danger"
-			? resolvePalette("danger", spec.palettes)
-			: getNodeStatus(currentStage, inspectedNode.id) === "standby"
-				? resolvePalette("standby", spec.palettes)
-				: resolvePalette(inspectedNode.palette, spec.palettes)
+		? resolveEffectivePalette(
+				inspectedNode,
+				getNodeStatus(currentStage, inspectedNode.id),
+				spec.palettes,
+			)
 		: null;
 
 	const stageTone = getStageTone(currentStage);
@@ -1022,6 +1886,7 @@ function AxonMapCanvas({
 	const gridPatternId = `${svgPrefix}_grid`;
 	const gridGradId = `${svgPrefix}_grid_grad`;
 	const gridMaskId = `${svgPrefix}_grid_mask`;
+	const legacyHatchPatternId = `${svgPrefix}_legacy_hatch`;
 
 	const renderPipe = (pipe: AxonPipe) => {
 		const fromPrism = prismMap.get(pipe.from);
@@ -1133,28 +1998,6 @@ function AxonMapCanvas({
 					</>
 				)}
 
-				{/* Endpoint port sockets */}
-				<PortSocket pt={route.start} color={strokeColor} active={isActive} />
-				<PortSocket pt={route.end} color={strokeColor} active={isActive} />
-
-				{/* Directional arrival chevron pointing cleanly into destination node */}
-				<g
-					key={`${pipe.id}-arrow-${connectSeq}`}
-					className="axon-pipe-arrow"
-					data-pipe-connecting={isConnecting ? "true" : "false"}
-					transform={`translate(${route.end.x}, ${route.end.y}) rotate(${route.endAngleDeg})`}
-					aria-hidden="true"
-				>
-					<path
-						d="M -11 -4.2 L -5.2 0 L -11 4.2"
-						fill="none"
-						stroke={strokeColor}
-						strokeWidth="2.1"
-						strokeLinecap="round"
-						strokeLinejoin="round"
-					/>
-				</g>
-
 				{/* Periodic Risograph data spheres for UDP/packet transport */}
 				{isPacket && isActive ? (
 					<g className="axon-udp-layer" aria-hidden="true">
@@ -1162,7 +2005,6 @@ function AxonMapCanvas({
 							<>
 								{Array.from({ length: packetCount }, (_, idx) => {
 									const beginSec = `${((idx * staggerMs) / 1000).toFixed(3)}s`;
-									const arrivalKeyTimes = `0;${Math.max(0.01, Number((ratio - 0.02).toFixed(4)))};${ratio};${Math.min(0.99, Number((ratio + 0.14).toFixed(4)))};1`;
 									return (
 										<g key={`${pipe.id}-pkt-${idx}`}>
 											<g className="axon-udp-packet">
@@ -1206,34 +2048,6 @@ function AxonMapCanvas({
 													keyTimes={`0;${fadeInEnd};${fadeOutStart};${ratio};1`}
 												/>
 											</g>
-											{/* Crisp arrival pulse ring at destination port */}
-											<circle
-												className="axon-udp-arrival"
-												cx={route.end.x}
-												cy={route.end.y}
-												r="4.2"
-												fill="none"
-												stroke={sphereColor}
-												strokeWidth="1.8"
-												opacity="0"
-											>
-												<animate
-													attributeName="r"
-													dur={cycleSec}
-													begin={beginSec}
-													repeatCount="indefinite"
-													values="4.2;4.2;5.2;11.5;4.2"
-													keyTimes={arrivalKeyTimes}
-												/>
-												<animate
-													attributeName="opacity"
-													dur={cycleSec}
-													begin={beginSec}
-													repeatCount="indefinite"
-													values="0;0;0.65;0;0"
-													keyTimes={arrivalKeyTimes}
-												/>
-											</circle>
 										</g>
 									);
 								})}
@@ -1271,6 +2085,125 @@ function AxonMapCanvas({
 						)}
 					</g>
 				) : null}
+			</g>
+		);
+	};
+
+	const renderPipePorts = (pipe: AxonPipe) => {
+		const fromPrism = prismMap.get(pipe.from);
+		const route = pipeRoutes.get(pipe.id);
+		if (!fromPrism || !route) return null;
+
+		const isActive = activePipeSet.has(pipe.id);
+		const isDimmed =
+			isActive &&
+			spotlightNodeId !== null &&
+			pipe.from !== spotlightNodeId &&
+			pipe.to !== spotlightNodeId;
+
+		const fromPalette = resolvePalette(fromPrism.node.palette, spec.palettes);
+		const strokeColor = resolvePipeColor(pipe, fromPalette, resolvedTheme.name);
+		const isPacket = isPacketTransport(pipe.transport);
+		const isAnimated =
+			resolvedAnimation.enabled && (pipe.animated ?? true) && isActive;
+		const isConnecting =
+			resolvedAnimation.enabled && isActive && connectingPipeIds.has(pipe.id);
+		const connectSeq = pipeConnectSeq[pipe.id] ?? 0;
+
+		const sphereColor = pipe.packetColor ?? strokeColor;
+		const intervalMs = Math.max(400, pipe.packetIntervalMs ?? 2200);
+		const travelMs = Math.max(250, pipe.packetDurationMs ?? 1100);
+		const packetCount = Math.max(
+			1,
+			Math.min(4, Math.round(pipe.packetCount ?? 1)),
+		);
+		const cycleMs = Math.max(intervalMs, travelMs + 250);
+		const ratio = Number(Math.min(0.92, travelMs / cycleMs).toFixed(4));
+		const cycleSec = `${(cycleMs / 1000).toFixed(3)}s`;
+		const staggerMs =
+			packetCount > 1
+				? Math.min(260, Math.floor((travelMs * 0.65) / packetCount))
+				: 0;
+
+		return (
+			<g
+				key={`ports-${pipe.id}`}
+				className="axon-pipe-group axon-port-group"
+				data-visible={isActive ? "true" : "false"}
+				data-dimmed={isDimmed ? "true" : "false"}
+				data-pipe-ports={pipe.id}
+			>
+				{/* Origin circular port socket mounted visibly on source wall/rim */}
+				<PortSocket
+					pt={route.startSocket.point}
+					color={strokeColor}
+					role="origin"
+					active={isActive}
+				/>
+
+				{/* Destination circular port socket mounted visibly on destination wall/rim */}
+				<PortSocket
+					pt={route.endSocket.point}
+					color={strokeColor}
+					role="destination"
+					active={isActive}
+				/>
+
+				{/* Directional arrival chevron pointing cleanly into the destination socket */}
+				<g
+					key={`${pipe.id}-arrow-${connectSeq}`}
+					className="axon-pipe-arrow"
+					data-pipe-connecting={isConnecting ? "true" : "false"}
+					transform={`translate(${route.endSocket.point.x}, ${route.endSocket.point.y}) rotate(${route.endAngleDeg})`}
+					aria-hidden="true"
+				>
+					<path
+						d="M -12.5 -4.4 L -6.4 0 L -12.5 4.4"
+						fill="none"
+						stroke={strokeColor}
+						strokeWidth="2.1"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+					/>
+				</g>
+
+				{/* Foreground arrival pulse ring for UDP/packet spheres */}
+				{isPacket && isActive && isAnimated
+					? Array.from({ length: packetCount }, (_, idx) => {
+							const beginSec = `${((idx * staggerMs) / 1000).toFixed(3)}s`;
+							const arrivalKeyTimes = `0;${Math.max(0.01, Number((ratio - 0.02).toFixed(4)))};${ratio};${Math.min(0.99, Number((ratio + 0.14).toFixed(4)))};1`;
+							return (
+								<circle
+									key={`${pipe.id}-arrival-${idx}`}
+									className="axon-udp-arrival"
+									cx={route.endSocket.point.x}
+									cy={route.endSocket.point.y}
+									r="4.2"
+									fill="none"
+									stroke={sphereColor}
+									strokeWidth="1.8"
+									opacity="0"
+								>
+									<animate
+										attributeName="r"
+										dur={cycleSec}
+										begin={beginSec}
+										repeatCount="indefinite"
+										values="4.2;4.2;5.2;11.5;4.2"
+										keyTimes={arrivalKeyTimes}
+									/>
+									<animate
+										attributeName="opacity"
+										dur={cycleSec}
+										begin={beginSec}
+										repeatCount="indefinite"
+										values="0;0;0.65;0;0"
+										keyTimes={arrivalKeyTimes}
+									/>
+								</circle>
+							);
+						})
+					: null}
 			</g>
 		);
 	};
@@ -1589,6 +2522,25 @@ function AxonMapCanvas({
 								<stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
 							</radialGradient>
 
+							{/* Subtle Risograph diagonal ink hatch for legacy & decommissioned footprints */}
+							<pattern
+								id={legacyHatchPatternId}
+								width="8"
+								height="8"
+								patternUnits="userSpaceOnUse"
+								patternTransform="rotate(32)"
+							>
+								<line
+									x1="0"
+									y1="0"
+									x2="0"
+									y2="8"
+									stroke="var(--axon-prism-stroke, #1E120D)"
+									strokeWidth="1.25"
+									strokeOpacity="0.18"
+								/>
+							</pattern>
+
 							<mask id={gridMaskId}>
 								<rect
 									x={viewBox.x}
@@ -1634,12 +2586,12 @@ function AxonMapCanvas({
 									const prism = prismMap.get(node.id);
 									if (!prism) return null;
 									const status = getNodeStatus(currentStage, node.id);
-									const effectivePalette =
-										status === "danger"
-											? resolvePalette("danger", spec.palettes)
-											: status === "standby"
-												? resolvePalette("standby", spec.palettes)
-												: resolvePalette(node.palette, spec.palettes);
+									const effectivePalette = resolveEffectivePalette(
+										node,
+										status,
+										spec.palettes,
+									);
+									const destroyEntry = destroyingNodes.get(node.id);
 
 									const isHighlighted =
 										spotlightNodeId === node.id ||
@@ -1659,6 +2611,13 @@ function AxonMapCanvas({
 												resolvedAnimation.enabled &&
 												enteringNodeIds.has(node.id)
 											}
+											deprecating={
+												resolvedAnimation.enabled &&
+												deprecatingNodeIds.has(node.id)
+											}
+											destroyingPalette={destroyEntry?.palette ?? null}
+											destroySeq={destroyEntry?.seq ?? 0}
+											destroyEffect={resolvedAnimation.destroyEffect}
 											enterDelayMs={
 												resolvedAnimation.enabled
 													? Math.min(
@@ -1670,6 +2629,7 @@ function AxonMapCanvas({
 											interactive={interactive}
 											shadowFilterId={shadowFilterId}
 											shadowActiveFilterId={shadowActiveFilterId}
+											legacyHatchPatternId={legacyHatchPatternId}
 											onHover={handleNodeHover}
 											onSelect={handleNodeSelect}
 										/>
@@ -1680,6 +2640,11 @@ function AxonMapCanvas({
 							{/* Elevated curved redirect arcs rendered above prisms */}
 							<g className="axon-redirects-layer">
 								{redirectPipes.map((pipe) => renderPipe(pipe))}
+							</g>
+
+							{/* Dedicated foreground port sockets & arrival chevrons (never occluded behind blocks) */}
+							<g className="axon-ports-layer">
+								{spec.pipes.map((pipe) => renderPipePorts(pipe))}
 							</g>
 
 							{/* Collision-free pipe labels rendered cleanly above routes */}

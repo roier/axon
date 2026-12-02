@@ -28,6 +28,8 @@ nodes:
     subtitle: Smart Path Router
     badge: EDGE POP
     palette: vermilion
+    shape: cluster
+    count: 3
     x: 2.3
     y: -0.95
     width: 80
@@ -54,6 +56,8 @@ nodes:
     subtitle: Streaming React Edge
     badge: 100/100 SSR
     palette: plum
+    shape: stack
+    count: 3
     x: 3.5
     y: -0.95
     width: 82
@@ -67,6 +71,7 @@ nodes:
     subtitle: Storefront GraphQL
     badge: SOURCE OF TRUTH
     palette: emerald
+    shape: cylinder
     x: 4.6
     y: 0.05
     width: 82
@@ -207,7 +212,7 @@ stages:
       - edge
       - headless
       - commerce-api
-    standbyNodes:
+    legacyNodes:
       - monolith
     activePipes:
       - vis-dns
@@ -230,13 +235,15 @@ stages:
   - id: headless-ssr
     label: 04 Headless 100
     headline: Unified Headless SSR reaches 100/100 Lighthouse globally
-    summary: Legacy theme infrastructure is retired completely. All shoppers hit sub-second streaming SSR backed by a single Storefront GraphQL core.
+    summary: Legacy theme infrastructure is retired and decommissioned completely. All shoppers hit sub-second streaming SSR backed by a single Storefront GraphQL core.
     activeNodes:
       - visitors
       - dns
       - edge
       - headless
       - commerce-api
+    destroyedNodes:
+      - monolith
     activePipes:
       - vis-dns
       - dns-edge

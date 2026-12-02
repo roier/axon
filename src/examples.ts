@@ -31,6 +31,8 @@ nodes:
     subtitle: Smart Path Router
     badge: EDGE POP
     palette: vermilion
+    shape: cluster
+    count: 3
     x: 2.3
     y: -0.95
     width: 80
@@ -57,6 +59,8 @@ nodes:
     subtitle: Streaming React Edge
     badge: 100/100 SSR
     palette: plum
+    shape: stack
+    count: 3
     x: 3.5
     y: -0.95
     width: 82
@@ -70,6 +74,7 @@ nodes:
     subtitle: Storefront GraphQL
     badge: SOURCE OF TRUTH
     palette: emerald
+    shape: cylinder
     x: 4.6
     y: 0.05
     width: 82
@@ -210,7 +215,7 @@ stages:
       - edge
       - headless
       - commerce-api
-    standbyNodes:
+    legacyNodes:
       - monolith
     activePipes:
       - vis-dns
@@ -233,13 +238,15 @@ stages:
   - id: headless-ssr
     label: 04 Headless 100
     headline: Unified Headless SSR reaches 100/100 Lighthouse globally
-    summary: Legacy theme infrastructure is retired completely. All shoppers hit sub-second streaming SSR backed by a single Storefront GraphQL core.
+    summary: Legacy theme infrastructure is retired and decommissioned completely. All shoppers hit sub-second streaming SSR backed by a single Storefront GraphQL core.
     activeNodes:
       - visitors
       - dns
       - edge
       - headless
       - commerce-api
+    destroyedNodes:
+      - monolith
     activePipes:
       - vis-dns
       - dns-edge
@@ -300,6 +307,8 @@ nodes:
     subtitle: 300+ Edge Caches
     badge: L1 CACHE
     palette: vermilion
+    shape: cluster
+    count: 3
     x: 1.5
     y: 0.15
     width: 82
@@ -322,10 +331,12 @@ nodes:
       Collapse Rate: 94%
       Fill p95: 62ms
   - id: origin
-    title: Primary Origin
-    subtitle: API + Postgres
+    title: Origin DB
+    subtitle: Sharded Postgres
     badge: ORIGIN
     palette: emerald
+    shape: shard
+    count: 3
     x: 4.15
     y: 0.15
     width: 82
@@ -538,10 +549,11 @@ export const EVENT_CHECKOUT_JSON = `{
     },
     {
       "id": "payment",
-      "title": "Payment Worker",
+      "title": "Payment Core",
       "subtitle": "Stripe / Adyen PSP",
       "badge": "SETTLEMENT",
       "palette": "amber",
+      "shape": "cylinder",
       "x": 3.75,
       "y": -0.9,
       "width": 80,
@@ -554,15 +566,17 @@ export const EVENT_CHECKOUT_JSON = `{
     },
     {
       "id": "fulfillment",
-      "title": "Fulfillment",
+      "title": "Worker Pool",
       "subtitle": "WMS + Carrier Labels",
-      "badge": "WAREHOUSE",
+      "badge": "WORKERS",
       "palette": "emerald",
+      "shape": "stack",
+      "count": 3,
       "x": 3.75,
       "y": 0.95,
       "width": 80,
       "height": 30,
-      "details": "Dispatches pick-pack instructions, generates shipping labels, and triggers transactional tracking emails.",
+      "details": "Auto-scaled fulfillment workers dispatching pick-pack instructions, shipping labels, and transactional tracking emails.",
       "metrics": {
         "SLA": "< 90s dispatch",
         "Carriers": "DHL · UPS"
@@ -570,15 +584,17 @@ export const EVENT_CHECKOUT_JSON = `{
     },
     {
       "id": "dlq",
-      "title": "Dead-Letter Replay",
-      "subtitle": "Automated Recovery",
-      "badge": "RESILIENCE",
+      "title": "Ledger DB",
+      "subtitle": "Sharded DLQ + Audit",
+      "badge": "SHARDED",
       "palette": "plum",
+      "shape": "shard",
+      "count": 3,
       "x": 2.5,
       "y": 1.3,
       "width": 80,
       "height": 26,
-      "details": "Captures poisoned messages or extended PSP outages for one-click audited replay once downstream health recovers.",
+      "details": "Partitioned audit ledger capturing poisoned messages or PSP outages for one-click idempotent replay once health recovers.",
       "metrics": {
         "Lost Orders": "0",
         "Alerting": "PagerDuty"

@@ -1,8 +1,19 @@
 import type {
 	AxonAnimationConfig,
 	AxonAnimationPreset,
+	AxonDestroyEffect,
 	ResolvedAxonAnimation,
 } from "./types.js";
+
+export const BUILT_IN_DESTROY_EFFECTS: readonly AxonDestroyEffect[] = [
+	"shatter",
+	"collapse",
+	"dissolve",
+] as const;
+
+export function isDestroyEffect(value: string): value is AxonDestroyEffect {
+	return value === "shatter" || value === "collapse" || value === "dissolve";
+}
 
 /**
  * Curated exponential ease-out animation presets (zero bounce/elastic defaults).
@@ -21,6 +32,8 @@ export const AXON_ANIMATION_PRESETS: Record<
 		easing: "cubic-bezier(0.16, 1, 0.3, 1)",
 		pipeFlowSpeedSec: 1.4,
 		connectDurationMs: 520,
+		destroyEffect: "shatter",
+		destroyDurationMs: 560,
 		spotlightDimOpacity: 0.24,
 	},
 	smooth: {
@@ -32,6 +45,8 @@ export const AXON_ANIMATION_PRESETS: Record<
 		easing: "cubic-bezier(0.22, 1, 0.36, 1)",
 		pipeFlowSpeedSec: 1.8,
 		connectDurationMs: 640,
+		destroyEffect: "shatter",
+		destroyDurationMs: 640,
 		spotlightDimOpacity: 0.28,
 	},
 	dramatic: {
@@ -43,6 +58,8 @@ export const AXON_ANIMATION_PRESETS: Record<
 		easing: "cubic-bezier(0.12, 1, 0.24, 1)",
 		pipeFlowSpeedSec: 1.1,
 		connectDurationMs: 760,
+		destroyEffect: "shatter",
+		destroyDurationMs: 720,
 		spotlightDimOpacity: 0.18,
 	},
 	none: {
@@ -54,6 +71,8 @@ export const AXON_ANIMATION_PRESETS: Record<
 		easing: "linear",
 		pipeFlowSpeedSec: 0,
 		connectDurationMs: 0,
+		destroyEffect: "shatter",
+		destroyDurationMs: 0,
 		spotlightDimOpacity: 0.28,
 	},
 };
@@ -120,6 +139,18 @@ export function resolveAnimationConfig(
 			specAnimation?.connectDurationMs ??
 			base.connectDurationMs,
 	);
+	const rawDestroyEffect =
+		propAnimation?.destroyEffect ??
+		specAnimation?.destroyEffect ??
+		base.destroyEffect;
+	const destroyEffect: AxonDestroyEffect = isDestroyEffect(rawDestroyEffect)
+		? rawDestroyEffect
+		: "shatter";
+	const destroyDurationMs = clampNonNegative(
+		propAnimation?.destroyDurationMs ??
+			specAnimation?.destroyDurationMs ??
+			base.destroyDurationMs,
+	);
 	const spotlightDimOpacity = clampOpacity(
 		propAnimation?.spotlightDimOpacity ??
 			specAnimation?.spotlightDimOpacity ??
@@ -135,6 +166,8 @@ export function resolveAnimationConfig(
 		easing,
 		pipeFlowSpeedSec: enabled ? pipeFlowSpeedSec : 0,
 		connectDurationMs: enabled ? connectDurationMs : 0,
+		destroyEffect,
+		destroyDurationMs: enabled ? destroyDurationMs : 0,
 		spotlightDimOpacity,
 	};
 }
@@ -151,6 +184,7 @@ export function getAnimationCssVars(
 		"--axon-easing": animation.easing,
 		"--axon-pipe-speed": `${animation.pipeFlowSpeedSec}s`,
 		"--axon-connect-duration": `${animation.connectDurationMs}ms`,
+		"--axon-destroy-duration": `${animation.destroyDurationMs}ms`,
 		"--axon-spotlight-dim": String(animation.spotlightDimOpacity),
 	};
 }

@@ -26,6 +26,9 @@ Write clean architecture diagrams in YAML or JSON, step through migrations and f
 - **Strongly-Typed TypeScript Builder (`createAxonBuilder` & `defineAxonSpec`)** — Zero prop guessing: node IDs, pipe IDs, and custom palette names narrow into TypeScript literal unions so typos in `from`, `to`, `activeNodes`, or `activePipes` fail at compile time with instant IDE autocomplete.
 - **Built-In Themes & Custom Tokens** — Switch seamlessly between `light` (warm Risograph `#FFF9D9`), `dark` (deep obsidian `#12151C` with crisp luminous ink strokes), `print` (high-contrast monochrome editorial), or pass custom `AxonThemeTokens`.
 - **Customizable Animations** — Configure `crisp`, `smooth`, `dramatic`, or `none` motion presets plus drop duration, stagger, distance, exponential ease-out curves, pipe packet speed, and spotlight dimming opacity — always honoring `prefers-reduced-motion`.
+- **Architectural Isometric Shapes (`shape` & `count`)** — Model real infrastructure visually with 5 Risograph silhouettes: `cube` (services/gateways), `cylinder` (databases/storage), `stack` (2–4 auto-scaled replica wafers), `shard` (2–4 partitioned slices), and `cluster` (2–4 raised PoP/mesh sub-cubes on a plinth).
+- **Visible Foreground Circular Port Sockets** — Every outgoing and incoming pipe mounts onto a crisp circular port socket in a dedicated foreground SVG layer (`nw`/`ne` on visible top rims, `se`/`sw` on visible front walls) with directional arrival chevrons and smooth hover spotlight dimming.
+- **Node Lifecycle Animations (`legacyNodes` & `destroyedNodes`)** — Transition services into `legacyNodes` (smooth muted Risograph settle + subtle diagonal top-face hatch) or decommission them via `destroyedNodes` with configurable `destroyEffect` (`shatter`, `collapse`, or `dissolve`) that leaves behind a clean dashed `DECOMMISSIONED` ghost footprint on the isometric grid.
 - **Risograph 3-Face Shading** — 8 curated printmaking palettes (`vermilion`, `cobalt`, `emerald`, `plum`, `amber`, `ink`, `danger`, `standby`) plus per-spec custom palette overrides.
 - **Step-by-Step Architecture Storytelling** — Transition between stages with subtle drop-in animations, standby/danger palette shifts, directional `from → to` pipe draw-in with arrival chevrons, persistent TCP streams, periodic UDP data spheres, outer-rim curved redirect arcs, and stage KPI strips.
 - **Zero-Overlap Routing & Collision-Free Labels** — Redirect arcs anchor cleanly to outer cube rim shoulders (never over top-face titles) and a bounding-box collision pass keeps every pipe label clear of all prisms, badges, subtitles, and sibling labels.
@@ -287,21 +290,73 @@ pipes:
     easing: "cubic-bezier(0.16, 1, 0.3, 1)",
     pipeFlowSpeedSec: 1.8,
     connectDurationMs: 520,
+    destroyEffect: "shatter", // "shatter" | "collapse" | "dissolve"
+    destroyDurationMs: 560,
     spotlightDimOpacity: 0.28,
   }}
 />
 ```
 
-| Preset | `dropDurationMs` | `dropStaggerMs` | `dropDistancePx` | `pipeFlowSpeedSec` | `connectDurationMs` | `spotlightDimOpacity` |
-| --- | --- | --- | --- | --- | --- | --- |
-| `crisp` *(default)* | `420` | `45` | `22` | `1.4` | `520` | `0.24` |
-| `smooth` | `560` | `60` | `32` | `1.8` | `640` | `0.28` |
-| `dramatic` | `720` | `85` | `48` | `1.1` | `760` | `0.18` |
-| `none` | `0` | `0` | `0` | `0` *(disabled)* | `0` | `0.28` |
+| Preset | `dropDurationMs` | `dropStaggerMs` | `dropDistancePx` | `pipeFlowSpeedSec` | `connectDurationMs` | `destroyDurationMs` | `spotlightDimOpacity` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `crisp` *(default)* | `420` | `45` | `22` | `1.4` | `520` | `560` | `0.24` |
+| `smooth` | `560` | `60` | `32` | `1.8` | `640` | `640` | `0.28` |
+| `dramatic` | `720` | `85` | `48` | `1.1` | `760` | `720` | `0.18` |
+| `none` | `0` | `0` | `0` | `0` *(disabled)* | `0` | `0` | `0.28` |
+
+### 6. Architectural Shapes (`shape` & `count`) & Node Lifecycle (`legacyNodes` / `destroyedNodes`)
+
+Each node accepts an optional `shape` (`"cube" | "cylinder" | "stack" | "shard" | "cluster"`, default `"cube"`) and optional `count` (`2 | 3 | 4`, default `3` for `stack`, `shard`, and `cluster`). Stages support both `legacyNodes` (deprecated muted prism with diagonal top-face hatch) and `destroyedNodes` (triggers `destroyEffect: "shatter" | "collapse" | "dissolve"` when transitioning from a visible state and settles into a dashed `DECOMMISSIONED` ghost footprint):
+
+```yaml
+nodes:
+  - id: edge
+    title: Edge Proxy
+    palette: vermilion
+    shape: cluster   # plinth + 3 raised sub-cubes
+    count: 3
+    x: 1.5
+    y: -0.8
+  - id: ssr
+    title: Headless SSR
+    palette: plum
+    shape: stack     # 3 air-gapped replica wafers
+    count: 3
+    x: 3
+    y: -0.8
+  - id: db
+    title: Commerce Core
+    palette: emerald
+    shape: cylinder  # database cylinder with platter grooves
+    x: 4.5
+    y: 0
+  - id: ledger
+    title: Ledger DB
+    palette: cobalt
+    shape: shard     # 3 partitioned vertical slices
+    count: 3
+    x: 3
+    y: 1.1
+stages:
+  - id: deprecate
+    label: 03 Cutover
+    headline: Legacy monolith enters deprecation
+    summary: Old monolith shifts into muted hatched legacy state.
+    activeNodes: [edge, ssr, db]
+    legacyNodes: [monolith]
+    activePipes: [edge-ssr, ssr-db]
+  - id: decommission
+    label: 04 Retired
+    headline: Legacy monolith decommissioned
+    summary: Monolith shatters into 6 geometric Risograph shards, leaving a dashed ghost footprint.
+    activeNodes: [edge, ssr, db]
+    destroyedNodes: [monolith]
+    activePipes: [edge-ssr, ssr-db]
+```
 
 ---
 
-### 6. Optional `Tono` Sound Integration
+### 7. Optional `Tono` Sound Integration
 
 Connect Axon's `onSoundEvent` callback to **[Tono](https://github.com/roier/tono)** (or any Web Audio engine) for crisp tactile audio feedback:
 

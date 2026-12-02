@@ -1,6 +1,8 @@
 import type {
 	AxonNode,
+	AxonNodeShape,
 	AxonPipe,
+	AxonShapeCount,
 	AxonViewBox,
 	AxonViewBoxObject,
 } from "./types.js";
@@ -17,25 +19,49 @@ export interface AxonRect {
 	height: number;
 }
 
+export type AxonPortSide = "nw" | "ne" | "se" | "sw";
+
+export interface VisiblePortSockets {
+	/** Back-Left top-rim socket (visible, never occluded behind prism) */
+	nw: IsoPoint;
+	/** Back-Right top-rim socket (visible, never occluded behind prism) */
+	ne: IsoPoint;
+	/** Front-Right visible wall lower-rim socket */
+	se: IsoPoint;
+	/** Front-Left visible wall lower-rim socket */
+	sw: IsoPoint;
+}
+
+export interface PipePortSocket {
+	point: IsoPoint;
+	side: AxonPortSide | "rim";
+}
+
 export interface PrismGeometry {
 	node: AxonNode;
 	center: IsoPoint;
 	w: number;
 	d: number;
 	h: number;
+	shape: AxonNodeShape;
+	count: AxonShapeCount;
+	/** Total vertical extrusion height below the top diamond/ellipse plane */
+	visualHeight: number;
+	/** Extra headroom above cy - d (e.g. raised sub-cubes on a cluster plinth) */
+	topLift: number;
 	ports: CubePorts;
 }
 
 export interface CubePorts {
-	/** Back-Left edge midpoint */
+	/** Back-Left visible top-rim midpoint (nw) */
 	BL: IsoPoint;
-	/** Back-Right edge midpoint */
+	/** Back-Right visible top-rim midpoint (ne) */
 	BR: IsoPoint;
-	/** Front-Right edge midpoint */
+	/** Front-Right visible wall lower-rim midpoint (se) */
 	FR: IsoPoint;
-	/** Front-Left edge midpoint */
+	/** Front-Left visible wall lower-rim midpoint (sw) */
 	FL: IsoPoint;
-	/** Center of top diamond face */
+	/** Center of top face */
 	TOP: IsoPoint;
 }
 
@@ -43,6 +69,10 @@ export interface PipeRouteGeometry {
 	path: string;
 	start: IsoPoint;
 	end: IsoPoint;
+	/** Visible surface attachment socket on the source node */
+	startSocket: PipePortSocket;
+	/** Visible surface attachment socket on the destination node */
+	endSocket: PipePortSocket;
 	/** Exact midpoint along the SVG path (t = 0.5) */
 	midPoint: IsoPoint;
 	/** Default label anchor point (refined by resolvePipeLabelPlacements) */
@@ -93,30 +123,93 @@ export function projectIso(x: number, y: number): IsoPoint {
 }
 
 /**
- * Computes the 4 isometric side ports and top anchor for a prism centered at `center`.
+ * Computes effective vertical extrusion height and upper lift for each architectural shape.
+ */
+export function computeShapeMetrics(
+	shape: AxonNodeShape,
+	count: AxonShapeCount,
+	h: number,
+): { visualHeight: number; topLift: number; slabH: number; slabGap: number } {
+	if (shape === "cylinder") {
+		const visualHeight = Math.max(h + 10, 40);
+		return { visualHeight, topLift: 0, slabH: visualHeight, slabGap: 0 };
+	}
+	if (shape === "stack") {
+		const slabH = count === 4 ? 10 : count === 3 ? 12 : 15;
+		const slabGap = count === 4 ? 5 : 6;
+		const visualHeight = (count - 1) * (slabH + slabGap) + slabH;
+		return { visualHeight, topLift: 0, slabH, slabGap };
+	}
+	if (shape === "shard") {
+		const visualHeight = Math.max(h + 4, 32);
+		return { visualHeight, topLift: 0, slabH: visualHeight, slabGap: 0 };
+	}
+	if (shape === "cluster") {
+		const visualHeight = Math.max(18, Math.round(h * 0.68));
+		return { visualHeight, topLift: 10, slabH: visualHeight, slabGap: 0 };
+	}
+	return { visualHeight: h, topLift: 0, slabH: h, slabGap: 0 };
+}
+
+/**
+ * Computes the 4 visible isometric port sockets and top anchor for a prism centered at `center`.
+ * - Back-facing edges (`BL` / `nw`, `BR` / `ne`) sit right on the visible top-rim edge so they
+ *   are NEVER occluded behind the prism.
+ * - Front-facing walls (`FR` / `se`, `FL` / `sw`) sit on the visible lower-wall rim so pipes
+ *   emerge directly out of the mounted circular port socket.
  */
 export function computeCubePorts(
 	center: IsoPoint,
 	w: number,
 	d: number,
 	h: number,
+	shape: AxonNodeShape = "cube",
 ): CubePorts {
+	const wallRimOffset = Math.max(0, h - 2.5);
+	if (shape === "cylinder") {
+		const rx = w * 0.88;
+		const ry = d * 0.88;
+		const diag = Math.SQRT1_2;
+		return {
+			BL: {
+				x: round2(center.x - rx * diag),
+				y: round2(center.y - ry * diag),
+			},
+			BR: {
+				x: round2(center.x + rx * diag),
+				y: round2(center.y - ry * diag),
+			},
+			FR: {
+				x: round2(center.x + rx * diag),
+				y: round2(center.y + ry * diag + wallRimOffset),
+			},
+			FL: {
+				x: round2(center.x - rx * diag),
+				y: round2(center.y + ry * diag + wallRimOffset),
+			},
+			TOP: {
+				x: round2(center.x),
+				y: round2(center.y - ry * 0.2),
+			},
+		};
+	}
+
 	return {
 		BL: {
 			x: round2(center.x - w * 0.5),
-			y: round2(center.y - d * 0.5 + h * 0.44),
+			y: round2(center.y - d * 0.5),
 		},
 		BR: {
 			x: round2(center.x + w * 0.5),
-			y: round2(center.y - d * 0.5 + h * 0.44),
+			y: round2(center.y - d * 0.5),
 		},
 		FR: {
 			x: round2(center.x + w * 0.5),
-			y: round2(center.y + d * 0.5 + h * 0.52),
+			y: round2(center.y + d * 0.5 + wallRimOffset),
 		},
 		FL: {
 			x: round2(center.x - w * 0.5),
-			y: round2(center.y + d * 0.5 + h * 0.52),
+			y: round2(center.y + d * 0.5 + wallRimOffset),
 		},
 		TOP: {
 			x: round2(center.x),
@@ -126,19 +219,48 @@ export function computeCubePorts(
 }
 
 /**
- * Computes 6 outer diamond rim shoulder ports on a prism.
- * All ports sit strictly on the outer perimeter of the top diamond —
+ * Returns the 4 visible surface port sockets (`nw`, `ne`, `se`, `sw`) adapted to a prism's
+ * architectural shape (`cube`, `cylinder`, `stack`, `shard`, or `cluster`).
+ */
+export function getVisiblePortSockets(
+	prism: PrismGeometry,
+): VisiblePortSockets {
+	return {
+		nw: prism.ports.BL,
+		ne: prism.ports.BR,
+		se: prism.ports.FR,
+		sw: prism.ports.FL,
+	};
+}
+
+/**
+ * Computes 6 outer rim shoulder ports on a prism (diamond perimeter or cylinder top ellipse).
+ * All ports sit strictly on the outer perimeter of the top surface —
  * completely clear of the centered top-face title, top badge, and bottom subtitle.
  */
 export function getOuterRimPorts(prism: PrismGeometry): IsoPoint[] {
-	const { center: c, w, d } = prism;
+	const { center: c, w, d, shape } = prism;
+	if (shape === "cylinder") {
+		const rx = w * 0.88;
+		const ry = d * 0.88;
+		const cos38 = Math.cos((38 * Math.PI) / 180);
+		const sin38 = Math.sin((38 * Math.PI) / 180);
+		return [
+			{ x: round2(c.x + rx * cos38), y: round2(c.y - ry * sin38) },
+			{ x: round2(c.x + rx), y: round2(c.y) },
+			{ x: round2(c.x + rx * cos38), y: round2(c.y + ry * sin38) },
+			{ x: round2(c.x - rx * cos38), y: round2(c.y - ry * sin38) },
+			{ x: round2(c.x - rx), y: round2(c.y) },
+			{ x: round2(c.x - rx * cos38), y: round2(c.y + ry * sin38) },
+		];
+	}
 	return [
-		{ x: round2(c.x + w * 0.56), y: round2(c.y - d * 0.44) }, // Upper-Right shoulder
+		{ x: round2(c.x + w * 0.72), y: round2(c.y - d * 0.28) }, // Upper-Right shoulder
 		{ x: round2(c.x + w), y: round2(c.y) }, // East corner
-		{ x: round2(c.x + w * 0.56), y: round2(c.y + d * 0.44) }, // Lower-Right shoulder
-		{ x: round2(c.x - w * 0.56), y: round2(c.y - d * 0.44) }, // Upper-Left shoulder
+		{ x: round2(c.x + w * 0.72), y: round2(c.y + d * 0.28) }, // Lower-Right shoulder
+		{ x: round2(c.x - w * 0.72), y: round2(c.y - d * 0.28) }, // Upper-Left shoulder
 		{ x: round2(c.x - w), y: round2(c.y) }, // West corner
-		{ x: round2(c.x - w * 0.56), y: round2(c.y + d * 0.44) }, // Lower-Left shoulder
+		{ x: round2(c.x - w * 0.72), y: round2(c.y + d * 0.28) }, // Lower-Left shoulder
 	];
 }
 
@@ -166,14 +288,17 @@ function pickOuterRimPort(prism: PrismGeometry, target: IsoPoint): IsoPoint {
 }
 
 /**
- * Computes resolved prism geometry for a node.
+ * Computes resolved prism geometry for a node (adapting to `shape` and `count`).
  */
 export function computePrismGeometry(node: AxonNode): PrismGeometry {
 	const w = node.width ?? DEFAULT_NODE_WIDTH;
 	const d = node.depth ?? round2(w / 2);
 	const h = node.height ?? DEFAULT_NODE_HEIGHT;
+	const shape: AxonNodeShape = node.shape ?? "cube";
+	const count: AxonShapeCount = node.count ?? 3;
+	const { visualHeight, topLift } = computeShapeMetrics(shape, count, h);
 	const center = projectIso(node.x, node.y);
-	const ports = computeCubePorts(center, w, d, h);
+	const ports = computeCubePorts(center, w, d, visualHeight, shape);
 
 	return {
 		node,
@@ -181,6 +306,10 @@ export function computePrismGeometry(node: AxonNode): PrismGeometry {
 		w,
 		d,
 		h,
+		shape,
+		count,
+		visualHeight,
+		topLift,
 		ports,
 	};
 }
@@ -231,14 +360,15 @@ export function computeNodeObstacleRects(
 	prism: PrismGeometry,
 	margin = 6,
 ): AxonRect[] {
-	const { node, center, w, d, h } = prism;
+	const { node, center, w, d, visualHeight, topLift } = prism;
+	const topEdge = center.y - d - topLift;
 	const rects: AxonRect[] = [
-		// Full prism silhouette (top face, title, left/right faces)
+		// Full prism silhouette (top face, raised cluster cubes, title, left/right faces)
 		{
 			x: round1(center.x - w - margin),
-			y: round1(center.y - d - margin),
+			y: round1(topEdge - margin),
 			width: round1(w * 2 + margin * 2),
-			height: round1(d * 2 + h + margin * 2),
+			height: round1(d * 2 + visualHeight + topLift + margin * 2),
 		},
 	];
 
@@ -246,7 +376,7 @@ export function computeNodeObstacleRects(
 		const badgeWidth = Math.max(76, node.badge.length * 6.0 + 18);
 		rects.push({
 			x: round1(center.x - badgeWidth / 2 - margin),
-			y: round1(center.y - d - 26 - margin),
+			y: round1(topEdge - 26 - margin),
 			width: round1(badgeWidth + margin * 2),
 			height: round1(18 + margin * 2),
 		});
@@ -256,7 +386,7 @@ export function computeNodeObstacleRects(
 		const subWidth = Math.max(60, node.subtitle.length * 6.0 + 14);
 		rects.push({
 			x: round1(center.x - subWidth / 2 - margin),
-			y: round1(center.y + d + h + 7 - margin),
+			y: round1(center.y + d + visualHeight + 7 - margin),
 			width: round1(subWidth + margin * 2),
 			height: round1(16 + margin * 2),
 		});
@@ -403,7 +533,12 @@ export function selectPipePorts(
 	from: PrismGeometry,
 	to: PrismGeometry,
 	kind: AxonPipe["kind"] = "flow",
-): { start: IsoPoint; end: IsoPoint } {
+): {
+	start: IsoPoint;
+	end: IsoPoint;
+	startSide: AxonPortSide | "rim";
+	endSide: AxonPortSide | "rim";
+} {
 	if (kind === "redirect") {
 		const n = preferredUpwardNormal(from.center, to.center);
 		const dist = Math.hypot(
@@ -418,23 +553,47 @@ export function selectPipePorts(
 		return {
 			start: pickOuterRimPort(from, target),
 			end: pickOuterRimPort(to, target),
+			startSide: "rim",
+			endSide: "rim",
 		};
 	}
 
+	const fromSockets = getVisiblePortSockets(from);
+	const toSockets = getVisiblePortSockets(to);
 	const du = to.node.x - from.node.x;
 	const dv = to.node.y - from.node.y;
 
 	if (Math.abs(du) >= Math.abs(dv)) {
 		if (du >= 0) {
-			return { start: from.ports.FR, end: to.ports.BL };
+			return {
+				start: fromSockets.se,
+				end: toSockets.nw,
+				startSide: "se",
+				endSide: "nw",
+			};
 		}
-		return { start: from.ports.BL, end: to.ports.FR };
+		return {
+			start: fromSockets.nw,
+			end: toSockets.se,
+			startSide: "nw",
+			endSide: "se",
+		};
 	}
 
 	if (dv >= 0) {
-		return { start: from.ports.FL, end: to.ports.BR };
+		return {
+			start: fromSockets.sw,
+			end: toSockets.ne,
+			startSide: "sw",
+			endSide: "ne",
+		};
 	}
-	return { start: from.ports.BR, end: to.ports.FL };
+	return {
+		start: fromSockets.ne,
+		end: toSockets.sw,
+		startSide: "ne",
+		endSide: "sw",
+	};
 }
 
 function samplePolyline(
@@ -705,6 +864,8 @@ export function computePipeRoute(
 			path,
 			start: chosen.start,
 			end: chosen.end,
+			startSocket: { point: chosen.start, side: "rim" },
+			endSocket: { point: chosen.end, side: "rim" },
 			midPoint: chosen.midPoint,
 			labelPoint: chosen.midPoint,
 			endAngleDeg,
@@ -713,7 +874,7 @@ export function computePipeRoute(
 		};
 	}
 
-	const { start, end } = selectPipePorts(from, to, kind);
+	const { start, end, startSide, endSide } = selectPipePorts(from, to, kind);
 	const points =
 		kind === "sync"
 			? isoSidePipePoints(start, end, 0.5)
@@ -725,6 +886,8 @@ export function computePipeRoute(
 		path: isoRoundedPath(points, 18),
 		start,
 		end,
+		startSocket: { point: start, side: startSide },
+		endSocket: { point: end, side: endSide },
 		midPoint,
 		labelPoint: midPoint,
 		endAngleDeg,
@@ -929,7 +1092,7 @@ export function computeAutoViewBox(
 	let maxY = Number.NEGATIVE_INFINITY;
 
 	for (const node of nodes) {
-		const { center, w, d, h } = computePrismGeometry(node);
+		const { center, w, d, visualHeight, topLift } = computePrismGeometry(node);
 		const badgeHalfW = node.badge
 			? Math.max(46, (node.badge.length * 6.0 + 20) / 2)
 			: 0;
@@ -938,8 +1101,8 @@ export function computeAutoViewBox(
 			: w;
 		const halfW = Math.max(w + 10, badgeHalfW, subtitleHalfW);
 
-		const topReach = d + (node.badge ? 36 : 14);
-		const bottomReach = d + h + (node.subtitle ? 34 : 16);
+		const topReach = d + topLift + (node.badge ? 36 : 14);
+		const bottomReach = d + visualHeight + (node.subtitle ? 34 : 16);
 
 		minX = Math.min(minX, center.x - halfW);
 		maxX = Math.max(maxX, center.x + halfW);

@@ -64,14 +64,18 @@ export interface AxonStageInput<
 		| "id"
 		| "activeNodes"
 		| "standbyNodes"
+		| "legacyNodes"
 		| "dangerNodes"
+		| "destroyedNodes"
 		| "activePipes"
 		| "metrics"
 	> {
 	readonly id: TId;
 	readonly activeNodes: ReadonlyArray<NoInfer<TNodeId>>;
 	readonly standbyNodes?: ReadonlyArray<NoInfer<TNodeId>>;
+	readonly legacyNodes?: ReadonlyArray<NoInfer<TNodeId>>;
 	readonly dangerNodes?: ReadonlyArray<NoInfer<TNodeId>>;
+	readonly destroyedNodes?: ReadonlyArray<NoInfer<TNodeId>>;
 	readonly activePipes: ReadonlyArray<NoInfer<TPipeId>>;
 	readonly metrics?: ReadonlyArray<AxonStageMetric>;
 }
@@ -124,14 +128,18 @@ export interface DefineAxonSpecInput<
 			| "id"
 			| "activeNodes"
 			| "standbyNodes"
+			| "legacyNodes"
 			| "dangerNodes"
+			| "destroyedNodes"
 			| "activePipes"
 			| "metrics"
 		> & {
 			readonly id: string;
 			readonly activeNodes: ReadonlyArray<NoInfer<TNodeId>>;
 			readonly standbyNodes?: ReadonlyArray<NoInfer<TNodeId>>;
+			readonly legacyNodes?: ReadonlyArray<NoInfer<TNodeId>>;
 			readonly dangerNodes?: ReadonlyArray<NoInfer<TNodeId>>;
+			readonly destroyedNodes?: ReadonlyArray<NoInfer<TNodeId>>;
 			readonly activePipes: ReadonlyArray<NoInfer<TPipeId>>;
 			readonly metrics?: ReadonlyArray<AxonStageMetric>;
 		}
@@ -244,7 +252,11 @@ export class AxonBuilder<
 			...stage,
 			activeNodes: [...stage.activeNodes],
 			standbyNodes: stage.standbyNodes ? [...stage.standbyNodes] : undefined,
+			legacyNodes: stage.legacyNodes ? [...stage.legacyNodes] : undefined,
 			dangerNodes: stage.dangerNodes ? [...stage.dangerNodes] : undefined,
+			destroyedNodes: stage.destroyedNodes
+				? [...stage.destroyedNodes]
+				: undefined,
 			activePipes: [...stage.activePipes],
 			metrics: stage.metrics ? stage.metrics.map((m) => ({ ...m })) : undefined,
 		};
@@ -284,7 +296,9 @@ export class AxonBuilder<
 				...s,
 				activeNodes: [...s.activeNodes],
 				standbyNodes: s.standbyNodes ? [...s.standbyNodes] : undefined,
+				legacyNodes: s.legacyNodes ? [...s.legacyNodes] : undefined,
 				dangerNodes: s.dangerNodes ? [...s.dangerNodes] : undefined,
+				destroyedNodes: s.destroyedNodes ? [...s.destroyedNodes] : undefined,
 				activePipes: [...s.activePipes],
 				metrics: s.metrics ? s.metrics.map((m) => ({ ...m })) : undefined,
 			})),
@@ -343,7 +357,11 @@ export function defineAxonSpec<
 			...stage,
 			activeNodes: [...stage.activeNodes],
 			standbyNodes: stage.standbyNodes ? [...stage.standbyNodes] : undefined,
+			legacyNodes: stage.legacyNodes ? [...stage.legacyNodes] : undefined,
 			dangerNodes: stage.dangerNodes ? [...stage.dangerNodes] : undefined,
+			destroyedNodes: stage.destroyedNodes
+				? [...stage.destroyedNodes]
+				: undefined,
 			activePipes: [...stage.activePipes],
 			metrics: stage.metrics ? stage.metrics.map((m) => ({ ...m })) : undefined,
 		})),

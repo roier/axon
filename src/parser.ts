@@ -1,16 +1,19 @@
 import { parse as parseYaml } from "yaml";
-import { isAnimationPreset } from "./animations.js";
+import { isAnimationPreset, isDestroyEffect } from "./animations.js";
 import { isBuiltInPalette } from "./palettes.js";
 import { THEME_TOKEN_KEYS, isBuiltInTheme } from "./themes.js";
 import type {
 	AxonAnimationConfig,
 	AxonAnimationPreset,
+	AxonDestroyEffect,
 	AxonMetricTone,
 	AxonNode,
+	AxonNodeShape,
 	AxonParseResult,
 	AxonPipe,
 	AxonPipeKind,
 	AxonPipeTransport,
+	AxonShapeCount,
 	AxonSpec,
 	AxonStage,
 	AxonStageMetric,
@@ -20,6 +23,13 @@ import type {
 	RisographPalette,
 } from "./types.js";
 
+const VALID_NODE_SHAPES = new Set<AxonNodeShape>([
+	"cube",
+	"cylinder",
+	"stack",
+	"shard",
+	"cluster",
+]);
 const VALID_PIPE_KINDS = new Set<AxonPipeKind>(["flow", "redirect", "sync"]);
 const VALID_PIPE_TRANSPORTS = new Set<AxonPipeTransport>([
 	"tcp",
@@ -108,6 +118,7 @@ function validateAnimation(value: unknown): {
 		"dropDistancePx",
 		"pipeFlowSpeedSec",
 		"connectDurationMs",
+		"destroyDurationMs",
 	] as const;
 	for (const key of nonNegNums) {
 		const rawVal = value[key];
@@ -118,6 +129,19 @@ function validateAnimation(value: unknown): {
 			};
 		}
 		animation[key] = rawVal;
+	}
+
+	if (value.destroyEffect !== undefined) {
+		if (
+			typeof value.destroyEffect !== "string" ||
+			!isDestroyEffect(value.destroyEffect.trim())
+		) {
+			return {
+				error:
+					'Invalid "animation.destroyEffect": expected "shatter", "collapse", or "dissolve".',
+			};
+		}
+		animation.destroyEffect = value.destroyEffect.trim() as AxonDestroyEffect;
 	}
 
 	if (value.easing !== undefined) {
@@ -333,6 +357,34 @@ function validateNodes(
 		const hCheck = optionalPositiveNum("height");
 		if (hCheck.error) return { error: hCheck.error };
 
+		let shape: AxonNodeShape | undefined;
+		if (raw.shape !== undefined) {
+			if (
+				typeof raw.shape !== "string" ||
+				!VALID_NODE_SHAPES.has(raw.shape.trim() as AxonNodeShape)
+			) {
+				return {
+					error: `Invalid node "${id}": "shape" must be "cube", "cylinder", "stack", "shard", or "cluster".`,
+				};
+			}
+			shape = raw.shape.trim() as AxonNodeShape;
+		}
+
+		let count: AxonShapeCount | undefined;
+		if (raw.count !== undefined) {
+			if (
+				typeof raw.count !== "number" ||
+				!Number.isInteger(raw.count) ||
+				raw.count < 2 ||
+				raw.count > 4
+			) {
+				return {
+					error: `Invalid node "${id}": "count" must be an integer between 2 and 4.`,
+				};
+			}
+			count = raw.count as AxonShapeCount;
+		}
+
 		let metrics: Record<string, string> | undefined;
 		if (raw.metrics !== undefined) {
 			if (!isRecord(raw.metrics)) {
@@ -358,6 +410,8 @@ function validateNodes(
 			subtitle: isNonEmptyString(raw.subtitle) ? raw.subtitle.trim() : undefined,
 			badge: isNonEmptyString(raw.badge) ? raw.badge.trim() : undefined,
 			palette: paletteName,
+			shape,
+			count,
 			x: raw.x,
 			y: raw.y,
 			width: wCheck.val,
@@ -602,6 +656,16 @@ function validateStages(
 		);
 		if (standbyNodes.error) return { error: standbyNodes.error };
 
+		const legacyNodes = validateIdArray(
+			raw.legacyNodes,
+			"legacyNodes",
+			id,
+			nodeIds,
+			"node",
+			false,
+		);
+		if (legacyNodes.error) return { error: legacyNodes.error };
+
 		const dangerNodes = validateIdArray(
 			raw.dangerNodes,
 			"dangerNodes",
@@ -611,6 +675,16 @@ function validateStages(
 			false,
 		);
 		if (dangerNodes.error) return { error: dangerNodes.error };
+
+		const destroyedNodes = validateIdArray(
+			raw.destroyedNodes,
+			"destroyedNodes",
+			id,
+			nodeIds,
+			"node",
+			false,
+		);
+		if (destroyedNodes.error) return { error: destroyedNodes.error };
 
 		const activePipes = validateIdArray(
 			raw.activePipes,
@@ -666,7 +740,9 @@ function validateStages(
 			summary: raw.summary.trim(),
 			activeNodes: activeNodes.ids ?? [],
 			standbyNodes: standbyNodes.ids,
+			legacyNodes: legacyNodes.ids,
 			dangerNodes: dangerNodes.ids,
+			destroyedNodes: destroyedNodes.ids,
 			activePipes: activePipes.ids ?? [],
 			callout: isNonEmptyString(raw.callout) ? raw.callout.trim() : undefined,
 			metrics,

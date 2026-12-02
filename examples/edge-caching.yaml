@@ -39,6 +39,8 @@ nodes:
     subtitle: 300+ Edge Caches
     badge: L1 CACHE
     palette: vermilion
+    shape: cluster
+    count: 3
     x: 1.5
     y: 0.15
     width: 82
@@ -61,10 +63,12 @@ nodes:
       Collapse Rate: 94%
       Fill p95: 62ms
   - id: origin
-    title: Primary Origin
-    subtitle: API + Postgres
+    title: Origin DB
+    subtitle: Sharded Postgres
     badge: ORIGIN
     palette: emerald
+    shape: shard
+    count: 3
     x: 4.15
     y: 0.15
     width: 82

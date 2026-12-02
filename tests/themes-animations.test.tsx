@@ -109,13 +109,22 @@ describe("Animations (AXON_ANIMATION_PRESETS & resolveAnimationConfig)", () => {
 			"--axon-easing": "cubic-bezier(0.12, 1, 0.24, 1)",
 			"--axon-pipe-speed": "1.5s",
 			"--axon-connect-duration": "760ms",
+			"--axon-destroy-duration": "720ms",
 			"--axon-spotlight-dim": "0.3",
 		});
+
+		const destroyResolved = resolveAnimationConfig({
+			destroyEffect: "collapse",
+			destroyDurationMs: 480,
+		});
+		expect(destroyResolved.destroyEffect).toBe("collapse");
+		expect(destroyResolved.destroyDurationMs).toBe(480);
 
 		const disabled = resolveAnimationConfig({ enabled: false });
 		expect(disabled.enabled).toBe(false);
 		expect(disabled.dropDurationMs).toBe(0);
 		expect(disabled.pipeFlowSpeedSec).toBe(0);
+		expect(disabled.destroyDurationMs).toBe(0);
 	});
 });
 

@@ -40,6 +40,7 @@
 	--axon-easing: cubic-bezier(0.16, 1, 0.3, 1);
 	--axon-pipe-speed: 1.4s;
 	--axon-connect-duration: 520ms;
+	--axon-destroy-duration: 560ms;
 	--axon-spotlight-dim: 0.24;
 
 	width: 100%;
@@ -478,6 +479,58 @@
 	pointer-events: auto;
 }
 
+.axon-node-shell[data-status="legacy"] {
+	opacity: 0.74;
+	filter: saturate(0.42);
+	transform: translate3d(0, 0, 0);
+	pointer-events: auto;
+}
+
+.axon-node-shell[data-status="destroyed"] {
+	opacity: 1;
+	filter: none;
+	transform: translate3d(0, 0, 0);
+	pointer-events: auto;
+}
+
+.axon-node--deprecating {
+	animation: axonNodeDeprecate 420ms var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+
+.axon-node-ghost {
+	transition: opacity 0.28s ease;
+}
+
+.axon-ghost-footprint {
+	opacity: 0.62;
+	transition: opacity 0.22s ease, stroke 0.22s ease;
+}
+
+.axon-node-interactive:hover .axon-ghost-footprint {
+	opacity: 0.92;
+}
+
+.axon-node-destroy-fx {
+	pointer-events: none;
+}
+
+.axon-node-destroy-body[data-destroy-effect="shatter"] {
+	animation: axonNodeShatterBody calc(var(--axon-destroy-duration, 560ms) * 0.44) var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1)) forwards;
+}
+
+.axon-node-destroy-body[data-destroy-effect="collapse"] {
+	animation: axonNodeCollapse var(--axon-destroy-duration, 560ms) var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1)) forwards;
+}
+
+.axon-node-destroy-body[data-destroy-effect="dissolve"] {
+	animation: axonNodeDissolve var(--axon-destroy-duration, 560ms) var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1)) forwards;
+}
+
+.axon-destroy-shard {
+	animation: axonDestroyShard var(--axon-destroy-duration, 560ms) var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1)) both;
+	animation-delay: var(--axon-shard-delay, 0ms);
+}
+
 .axon-node-enter {
 	animation: axonNodeDropIn var(--axon-drop-duration, 420ms) var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1)) both;
 	animation-delay: var(--axon-enter-delay, 0ms);
@@ -525,6 +578,12 @@
 }
 
 .axon-pipe-label {
+	pointer-events: none;
+}
+
+.axon-ports-layer,
+.axon-port-group,
+.axon-port-socket {
 	pointer-events: none;
 }
 
@@ -979,6 +1038,74 @@
 	}
 }
 
+@keyframes axonNodeDeprecate {
+	0% {
+		transform: translate3d(0, -3px, 0);
+		filter: saturate(1);
+	}
+	45% {
+		transform: translate3d(0, 3px, 0);
+		filter: saturate(0.65);
+	}
+	100% {
+		transform: translate3d(0, 0, 0);
+		filter: saturate(0.42);
+	}
+}
+
+@keyframes axonNodeShatterBody {
+	0% {
+		opacity: 0.96;
+		transform: scale(1);
+	}
+	100% {
+		opacity: 0;
+		transform: scale(0.86, 0.72) translate3d(0, 6px, 0);
+	}
+}
+
+@keyframes axonNodeCollapse {
+	0% {
+		opacity: 0.96;
+		transform: scale(1, 1) translate3d(0, 0, 0);
+	}
+	60% {
+		opacity: 0.52;
+		transform: scale(0.98, 0.24) translate3d(0, 12px, 0);
+	}
+	100% {
+		opacity: 0;
+		transform: scale(0.94, 0.08) translate3d(0, 16px, 0);
+	}
+}
+
+@keyframes axonNodeDissolve {
+	0% {
+		opacity: 0.96;
+		transform: translate3d(0, 0, 0);
+		filter: blur(0px);
+	}
+	100% {
+		opacity: 0;
+		transform: translate3d(0, -10px, 0);
+		filter: blur(2.5px);
+	}
+}
+
+@keyframes axonDestroyShard {
+	0% {
+		opacity: 1;
+		transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+	}
+	65% {
+		opacity: 0.85;
+	}
+	100% {
+		opacity: 0;
+		transform: translate3d(var(--axon-shard-dx, 0px), var(--axon-shard-dy, -28px), 0) rotate(var(--axon-shard-rot, 16deg)) scale(0.54);
+	}
+}
+
 @keyframes axonInspectorReveal {
 	0% {
 		opacity: 0;
@@ -1037,12 +1164,19 @@
 }
 
 .axon-root[data-motion="off"] .axon-node-enter,
+.axon-root[data-motion="off"] .axon-node--deprecating,
+.axon-root[data-motion="off"] .axon-node-destroy-body,
+.axon-root[data-motion="off"] .axon-destroy-shard,
 .axon-root[data-motion="off"] .axon-pipe-track,
 .axon-root[data-motion="off"] .axon-pipe-connect-stroke,
 .axon-root[data-motion="off"] .axon-pipe-stream,
 .axon-root[data-motion="off"] .axon-pipe-arrow,
 .axon-root[data-motion="off"] .axon-narrative-body {
 	animation: none;
+}
+
+.axon-root[data-motion="off"] .axon-node-destroy-fx {
+	display: none;
 }
 
 .axon-root[data-motion="off"] .axon-pipe-track {
@@ -1062,6 +1196,8 @@
 	.axon-zoom-readout,
 	.axon-zoom-group,
 	.axon-node-shell,
+	.axon-node-ghost,
+	.axon-ghost-footprint,
 	.axon-spotlight,
 	.axon-face,
 	.axon-pipe-group,
@@ -1071,12 +1207,19 @@
 	}
 
 	.axon-node-enter,
+	.axon-node--deprecating,
+	.axon-node-destroy-body,
+	.axon-destroy-shard,
 	.axon-pipe-track,
 	.axon-pipe-connect-stroke,
 	.axon-pipe-stream,
 	.axon-pipe-arrow,
 	.axon-narrative-body {
 		animation: none;
+	}
+
+	.axon-node-destroy-fx {
+		display: none;
 	}
 
 	.axon-pipe-track {

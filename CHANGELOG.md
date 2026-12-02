@@ -4,6 +4,24 @@ All notable changes to **@roier/axon** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] — 2026-12-02
+
+### Added
+- **Visible Foreground Circular Port Sockets (`axon-ports-layer` & `getVisiblePortSockets`)**:
+  - Computed shape-aware visible surface attachment sockets (`nw`/`ne` on visible top-rim edges so they are never occluded behind blocks, and `se`/`sw` on visible front lower-wall rims so pipes emerge directly out of mounted sockets).
+  - Rendered a dedicated foreground `<g className="axon-ports-layer">` after `<g className="axon-nodes-layer">` displaying high-contrast paper-backed origin (`from`) and destination (`to`) circular sockets, directional arrival chevrons, and foreground UDP arrival ripples — all inheriting smooth hover spotlight dimming.
+  - Exported `getVisiblePortSockets`, `computeShapeMetrics`, `AxonPortSide`, `VisiblePortSockets`, and `PipePortSocket` from `src/geometry.ts`.
+- **Node Lifecycle Animations (`legacyNodes`, `destroyedNodes`, `destroyEffect`, `destroyDurationMs`)**:
+  - Added compile-time typed `legacyNodes` and `destroyedNodes` on `AxonStage`, `AxonBuilder.stage()`, `defineAxonSpec()`, and YAML/JSON parser validation.
+  - Transitioning `active`/`danger` → `legacy` triggers a crisp `.axon-node--deprecating` settle animation, muted Risograph palette shift, and subtle diagonal ink hatch overlay on the top face.
+  - Transitioning any visible node → `destroyed` triggers a configurable geometric decommission animation (`destroyEffect: "shatter" | "collapse" | "dissolve"`, default `"shatter"`, `560ms`, exponential ease-out) with 6 Risograph vector shards bursting outward and settling cleanly into a dashed `DECOMMISSIONED` ghost footprint on the isometric grid (respecting `prefers-reduced-motion: reduce` and `animation.enabled === false`, with clean drop-in restoration when stepping backward).
+- **5 Architectural Isometric Shapes (`shape` & `count`)**:
+  - Extended `AxonNode` with `shape?: "cube" | "cylinder" | "stack" | "shard" | "cluster"` (default `"cube"`) and `count?: 2 | 3 | 4` (default `3`).
+  - Implemented museum-grade 3-tone Risograph SVG silhouettes for `cylinder` (curved lit/shaded wall + database platter grooves), `stack` (air-gapped stacked replica wafers with recessed shadows), `shard` (parallel vertical partition slices with crisp seams), and `cluster` (isometric plinth with raised sub-cubes and mesh traces), with shape-aware port sockets, obstacle rects, and auto-viewBox calculations.
+- **Examples & Tests**:
+  - Upgraded `headless-migration.yaml`, `edge-caching.yaml`, and `event-checkout.json` to showcase all 5 shapes, `legacyNodes` (Stage 3), and `destroyedNodes` (Stage 4).
+  - Expanded Vitest suite to 36 tests plus strict `@ts-expect-error` compile-time checks for `shape`, `count`, `destroyEffect`, `legacyNodes`, and `destroyedNodes`.
+
 ## [1.2.0] — 2026-12-02
 
 ### Added

@@ -431,6 +431,78 @@ function _compileTimeTypeSafetyChecks() {
 				standbyNodes: ["missing-s"],
 				// @ts-expect-error "missing-d" is not in nodes
 				dangerNodes: ["missing-d"],
+				// @ts-expect-error "missing-legacy" is not in nodes
+				legacyNodes: ["missing-legacy"],
+				// @ts-expect-error "missing-destroyed" is not in nodes
+				destroyedNodes: ["missing-destroyed"],
+				activePipes: [],
+			},
+		],
+	});
+
+	// 12. Invalid architectural shape, count, destroyEffect, legacyNodes, and destroyedNodes in builder
+	twoNodes.node({
+		id: "bad-shape",
+		title: "Bad Shape",
+		palette: "cobalt",
+		// @ts-expect-error "pyramid" is not a valid AxonNodeShape
+		shape: "pyramid",
+		x: 2,
+		y: 0,
+	});
+	twoNodes.node({
+		id: "bad-count",
+		title: "Bad Count",
+		palette: "emerald",
+		shape: "stack",
+		// @ts-expect-error 7 is not a valid AxonShapeCount (2 | 3 | 4)
+		count: 7,
+		x: 2,
+		y: 1,
+	});
+	createAxonBuilder().meta({
+		title: "Bad Destroy Effect",
+		animation: {
+			// @ts-expect-error "explode" is not a valid AxonDestroyEffect
+			destroyEffect: "explode",
+		},
+	});
+	withPipe.stage({
+		id: "s-lifecycle",
+		label: "Lifecycle",
+		headline: "H",
+		summary: "S",
+		activeNodes: ["alpha"],
+		// @ts-expect-error "missing-legacy" is not a registered node ID
+		legacyNodes: ["missing-legacy"],
+		// @ts-expect-error "missing-destroyed" is not a registered node ID
+		destroyedNodes: ["missing-destroyed"],
+		activePipes: ["link-1"],
+	});
+
+	// 13. Invalid shape & count in defineAxonSpec
+	defineAxonSpec({
+		title: "Invalid Shape In Define",
+		nodes: [
+			{
+				id: "db",
+				title: "DB",
+				palette: "emerald",
+				// @ts-expect-error "cone" is not a valid AxonNodeShape
+				shape: "cone",
+				// @ts-expect-error 5 is not a valid AxonShapeCount
+				count: 5,
+				x: 0,
+				y: 0,
+			},
+		],
+		stages: [
+			{
+				id: "s1",
+				label: "01",
+				headline: "H",
+				summary: "S",
+				activeNodes: ["db"],
 				activePipes: [],
 			},
 		],

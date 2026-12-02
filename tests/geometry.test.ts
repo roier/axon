@@ -9,6 +9,7 @@ import {
 	computeNodeObstacleRects,
 	computePipeRoute,
 	computePrismGeometry,
+	getVisiblePortSockets,
 	headlessMigrationSpec,
 	isoPipePoints,
 	isoRoundedPath,
@@ -18,6 +19,7 @@ import {
 	resolveViewBox,
 	sortNodesIsometric,
 	type AxonNode,
+	type AxonNodeShape,
 	type PipeRouteGeometry,
 	type PrismGeometry,
 } from "../src/index.js";
@@ -170,6 +172,7 @@ describe("isometric projection & geometry", () => {
 				const visibleIds = new Set<string>([
 					...stage.activeNodes,
 					...(stage.standbyNodes ?? []),
+					...(stage.legacyNodes ?? []),
 					...(stage.dangerNodes ?? []),
 				]);
 				const visiblePrisms = spec.nodes
@@ -221,5 +224,67 @@ describe("isometric projection & geometry", () => {
 				}
 			}
 		}
+	});
+
+	it("computes visible unoccluded surface port sockets across all 5 architectural shapes", () => {
+		const shapes: AxonNodeShape[] = [
+			"cube",
+			"cylinder",
+			"stack",
+			"shard",
+			"cluster",
+		];
+
+		for (const shape of shapes) {
+			const prism = computePrismGeometry({
+				id: `n-${shape}`,
+				title: shape,
+				palette: "cobalt",
+				shape,
+				count: 3,
+				x: 1,
+				y: 0,
+			});
+			const sockets = getVisiblePortSockets(prism);
+
+			// Back-facing sockets (nw, ne) sit strictly on the visible top-rim edge (y < center.y), never behind the block
+			expect(sockets.nw.y).toBeLessThan(prism.center.y);
+			expect(sockets.ne.y).toBeLessThan(prism.center.y);
+			expect(sockets.nw.x).toBeLessThan(prism.center.x);
+			expect(sockets.ne.x).toBeGreaterThan(prism.center.x);
+
+			// Front-facing sockets (se, sw) sit on the visible lower-wall rim (y > center.y + d * 0.4)
+			expect(sockets.se.y).toBeGreaterThan(prism.center.y + prism.d * 0.4);
+			expect(sockets.sw.y).toBeGreaterThan(prism.center.y + prism.d * 0.4);
+			expect(sockets.se.x).toBeGreaterThan(prism.center.x);
+			expect(sockets.sw.x).toBeLessThan(prism.center.x);
+		}
+
+		// Verify route startSocket / endSocket align with pipe endpoints
+		const from = computePrismGeometry({
+			id: "edge",
+			title: "Edge",
+			palette: "vermilion",
+			shape: "cluster",
+			x: 0,
+			y: 0,
+		});
+		const to = computePrismGeometry({
+			id: "db",
+			title: "DB",
+			palette: "emerald",
+			shape: "cylinder",
+			x: 1.5,
+			y: 0,
+		});
+		const route = computePipeRoute(
+			{ id: "p1", from: "edge", to: "db", kind: "flow" },
+			from,
+			to,
+		);
+		expect(route.startSocket.side).toBe("se");
+		expect(route.endSocket.side).toBe("nw");
+		expect(route.startSocket.point).toEqual(route.start);
+		expect(route.endSocket.point).toEqual(route.end);
 	});
 });

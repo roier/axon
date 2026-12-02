@@ -274,4 +274,94 @@ stages:
 		);
 		expect(badInterval.error).toMatch(/packetIntervalMs/i);
 	});
+
+	it("parses and validates architectural shapes, count, legacyNodes, destroyedNodes, and destroyEffect", () => {
+		const yaml = `
+title: Shapes & Lifecycle Spec
+animation:
+  destroyEffect: collapse
+  destroyDurationMs: 480
+nodes:
+  - id: db
+    title: Primary DB
+    palette: emerald
+    shape: cylinder
+    x: 0
+    y: 0
+  - id: workers
+    title: Workers
+    palette: plum
+    shape: stack
+    count: 4
+    x: 1
+    y: 0
+  - id: shards
+    title: Ledger Shards
+    palette: cobalt
+    shape: shard
+    count: 3
+    x: 2
+    y: 0
+  - id: edge
+    title: Edge Mesh
+    palette: vermilion
+    shape: cluster
+    count: 2
+    x: 3
+    y: 0
+  - id: legacy-app
+    title: Old Monolith
+    palette: ink
+    x: 1
+    y: 1
+stages:
+  - id: s1
+    label: 01 Deprecate
+    headline: Legacy enters deprecation
+    summary: Monolith moves to legacyNodes.
+    activeNodes: [db, workers, shards, edge]
+    legacyNodes: [legacy-app]
+    activePipes: []
+  - id: s2
+    label: 02 Retire
+    headline: Legacy decommissioned
+    summary: Monolith moves to destroyedNodes.
+    activeNodes: [db, workers, shards, edge]
+    destroyedNodes: [legacy-app]
+    activePipes: []
+`;
+		const ok = parseAxonSpec(yaml);
+		expect(ok.error).toBeUndefined();
+		expect(ok.spec?.animation?.destroyEffect).toBe("collapse");
+		expect(ok.spec?.animation?.destroyDurationMs).toBe(480);
+		expect(ok.spec?.nodes.map((n) => [n.shape, n.count])).toEqual([
+			["cylinder", undefined],
+			["stack", 4],
+			["shard", 3],
+			["cluster", 2],
+			[undefined, undefined],
+		]);
+		expect(ok.spec?.stages[0]?.legacyNodes).toEqual(["legacy-app"]);
+		expect(ok.spec?.stages[1]?.destroyedNodes).toEqual(["legacy-app"]);
+
+		expect(
+			parseAxonSpec(yaml.replace("shape: cylinder", "shape: pyramid")).error,
+		).toMatch(/shape/i);
+		expect(parseAxonSpec(yaml.replace("count: 4", "count: 9")).error).toMatch(
+			/count/i,
+		);
+		expect(
+			parseAxonSpec(yaml.replace("destroyEffect: collapse", "destroyEffect: zap"))
+				.error,
+		).toMatch(/destroyEffect/i);
+		expect(
+			parseAxonSpec(yaml.replace("legacyNodes: [legacy-app]", "legacyNodes: [ghost]"))
+				.error,
+		).toMatch(/unknown node "ghost"/i);
+		expect(
+			parseAxonSpec(
+				yaml.replace("destroyedNodes: [legacy-app]", "destroyedNodes: [ghost]"),
+			).error,
+		).toMatch(/unknown node "ghost"/i);
+	});
 });
