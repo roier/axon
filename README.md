@@ -2,13 +2,21 @@
   <img src="./assets/banner.svg" alt="Axon — Declarative JSON/YAML Interactive Isometric Architecture Storyteller" width="100%" />
 </p>
 
+<p align="center">
+  <a href="https://roier.dev/lab/axon"><strong>Live Interactive Playground</strong></a>
+  &nbsp;&middot;&nbsp;
+  <a href="https://roier.dev/blog/axon-declarative-isometric-architecture"><strong>How It Was Built (Engineering Story)</strong></a>
+  &nbsp;&middot;&nbsp;
+  <a href="https://roier.dev/lab"><strong>Full Roier Lab Suite</strong></a>
+</p>
+
 # Axon
 
 **Declarative JSON / YAML → Interactive Isometric Architecture Storyteller** for React & the web.
 
 Write clean architecture diagrams in YAML or JSON, step through migrations and failure modes stage-by-stage, and render tactile **Risograph 3-face isometric prisms** with animated directional pipes, curved redirect arcs, hover spotlight inspection, and pan/zoom — zero CSS framework lock-in.
 
-> Live interactive playground: **[roier.dev/lab#axon](https://roier.dev/lab#axon)**
+> Try the live YAML/JSON playground at **[roier.dev/lab/axon](https://roier.dev/lab/axon)** or read the engineering deep dive: **[How Axon Was Built](https://roier.dev/blog/axon-declarative-isometric-architecture)**.
 
 ---
 
@@ -222,6 +230,16 @@ npm test
 
 ---
 
+## Part of [Roier Lab](https://roier.dev/lab)
+
+Explore the sibling open-source tools in the **[Roier Lab Suite](https://roier.dev/lab)**:
+
+| Tool | What It Does | Live Demo | GitHub |
+| :--- | :--- | :--- | :--- |
+| **Tono** | Tactile Web Audio micro-sound UI kit — 1-line CDN + HTML attributes, 0 KB assets | [roier.dev/lab/tono](https://roier.dev/lab/tono) | [roier/tono](https://github.com/roier/tono) |
+| **Faro** | Strips legacy JS polyfills from Cloudflare Web Analytics beacon for 100/100 Lighthouse | [roier.dev/lab/faro](https://roier.dev/lab/faro) | [roier/faro](https://github.com/roier/faro) |
+| **Tipo** | Zero-CLS self-hosted font metric & CSS fallback override generator | [roier.dev/lab/tipo](https://roier.dev/lab/tipo) | [roier/tipo](https://github.com/roier/tipo) |
+
 ## License
 
-[MIT](./LICENSE) © 2026 [Roier](https://roier.dev)
+[MIT](./LICENSE) © 2026 [Roier](https://roier.dev/lab/axon)
