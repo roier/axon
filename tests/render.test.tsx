@@ -97,4 +97,53 @@ describe("AxonMap React SSR rendering", () => {
 		expect(html).not.toContain('role="tablist"');
 		expect(html).not.toContain("axon-narrative");
 	});
+
+	it("renders the docked inspector strictly OUTSIDE .axon-stage-viewport with zero canvas overlap", () => {
+		const html = renderToStaticMarkup(
+			createElement(AxonMap, { spec: HEADLESS_MIGRATION_YAML }),
+		);
+		const viewportStart = html.indexOf('class="axon-viewport axon-stage-viewport"');
+		const svgClose = html.indexOf("</svg>", viewportStart);
+		const viewportClose = html.indexOf("</div>", svgClose);
+		const inspectorStart = html.indexOf('class="axon-inspector axon-inspector-dock"');
+
+		expect(viewportStart).toBeGreaterThan(-1);
+		expect(inspectorStart).toBeGreaterThan(viewportClose);
+		expect(html).toContain(
+			"Hover or click any block to inspect node details and metrics",
+		);
+	});
+
+	it("renders directional connect draw-in attributes and periodic UDP data spheres with animateMotion", () => {
+		const html = renderToStaticMarkup(
+			createElement(AxonMap, {
+				spec: HEADLESS_MIGRATION_YAML,
+				initialStage: "headless-ssr",
+			}),
+		);
+		// Directional connect draw-in on active pipes
+		expect(html).toContain('pathLength="100"');
+		expect(html).toContain('data-pipe-connecting="true"');
+		expect(html).toContain('class="axon-pipe-arrow"');
+
+		// UDP periodic data spheres for rum-pulse (packetCount: 2)
+		expect(html).toContain('data-transport="udp"');
+		expect(html).toContain("<animateMotion");
+		expect(html).toContain('keyPoints="0;1;1"');
+		expect(html).toContain('class="axon-udp-packet"');
+		expect(html).toContain('class="axon-udp-arrival"');
+		expect(html).toContain('class="axon-udp-static-dot"');
+
+		// When animations are disabled, static indicator renders with zero animateMotion
+		const staticHtml = renderToStaticMarkup(
+			createElement(AxonMap, {
+				spec: HEADLESS_MIGRATION_YAML,
+				initialStage: "headless-ssr",
+				animation: { enabled: false },
+			}),
+		);
+		expect(staticHtml).not.toContain("<animateMotion");
+		expect(staticHtml).not.toContain('data-pipe-connecting="true"');
+		expect(staticHtml).toContain('class="axon-udp-static-dot"');
+	});
 });

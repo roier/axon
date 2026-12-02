@@ -20,6 +20,7 @@ export const AXON_ANIMATION_PRESETS: Record<
 		dropDistancePx: 22,
 		easing: "cubic-bezier(0.16, 1, 0.3, 1)",
 		pipeFlowSpeedSec: 1.4,
+		connectDurationMs: 520,
 		spotlightDimOpacity: 0.24,
 	},
 	smooth: {
@@ -30,6 +31,7 @@ export const AXON_ANIMATION_PRESETS: Record<
 		dropDistancePx: 32,
 		easing: "cubic-bezier(0.22, 1, 0.36, 1)",
 		pipeFlowSpeedSec: 1.8,
+		connectDurationMs: 640,
 		spotlightDimOpacity: 0.28,
 	},
 	dramatic: {
@@ -40,6 +42,7 @@ export const AXON_ANIMATION_PRESETS: Record<
 		dropDistancePx: 48,
 		easing: "cubic-bezier(0.12, 1, 0.24, 1)",
 		pipeFlowSpeedSec: 1.1,
+		connectDurationMs: 760,
 		spotlightDimOpacity: 0.18,
 	},
 	none: {
@@ -50,6 +53,7 @@ export const AXON_ANIMATION_PRESETS: Record<
 		dropDistancePx: 0,
 		easing: "linear",
 		pipeFlowSpeedSec: 0,
+		connectDurationMs: 0,
 		spotlightDimOpacity: 0.28,
 	},
 };
@@ -111,6 +115,11 @@ export function resolveAnimationConfig(
 			specAnimation?.pipeFlowSpeedSec ??
 			base.pipeFlowSpeedSec,
 	);
+	const connectDurationMs = clampNonNegative(
+		propAnimation?.connectDurationMs ??
+			specAnimation?.connectDurationMs ??
+			base.connectDurationMs,
+	);
 	const spotlightDimOpacity = clampOpacity(
 		propAnimation?.spotlightDimOpacity ??
 			specAnimation?.spotlightDimOpacity ??
@@ -125,6 +134,7 @@ export function resolveAnimationConfig(
 		dropDistancePx: enabled ? dropDistancePx : 0,
 		easing,
 		pipeFlowSpeedSec: enabled ? pipeFlowSpeedSec : 0,
+		connectDurationMs: enabled ? connectDurationMs : 0,
 		spotlightDimOpacity,
 	};
 }
@@ -140,6 +150,7 @@ export function getAnimationCssVars(
 		"--axon-drop-distance": `${animation.dropDistancePx}px`,
 		"--axon-easing": animation.easing,
 		"--axon-pipe-speed": `${animation.pipeFlowSpeedSec}s`,
+		"--axon-connect-duration": `${animation.connectDurationMs}ms`,
 		"--axon-spotlight-dim": String(animation.spotlightDimOpacity),
 	};
 }

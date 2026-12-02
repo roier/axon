@@ -27,8 +27,9 @@ Write clean architecture diagrams in YAML or JSON, step through migrations and f
 - **Built-In Themes & Custom Tokens** — Switch seamlessly between `light` (warm Risograph `#FFF9D9`), `dark` (deep obsidian `#12151C` with crisp luminous ink strokes), `print` (high-contrast monochrome editorial), or pass custom `AxonThemeTokens`.
 - **Customizable Animations** — Configure `crisp`, `smooth`, `dramatic`, or `none` motion presets plus drop duration, stagger, distance, exponential ease-out curves, pipe packet speed, and spotlight dimming opacity — always honoring `prefers-reduced-motion`.
 - **Risograph 3-Face Shading** — 8 curated printmaking palettes (`vermilion`, `cobalt`, `emerald`, `plum`, `amber`, `ink`, `danger`, `standby`) plus per-spec custom palette overrides.
-- **Step-by-Step Architecture Storytelling** — Transition between stages with subtle drop-in animations, standby/danger palette shifts, animated packet flow pipes, elevated curved redirect arcs, and stage KPI strips.
-- **Hover Spotlight & Stationary Hitboxes** — Hovering any node dims unrelated nodes and pipes and reveals a docked inspector card with `details` and `metrics` — zero hitbox jitter on hover.
+- **Step-by-Step Architecture Storytelling** — Transition between stages with subtle drop-in animations, standby/danger palette shifts, directional `from → to` pipe draw-in with arrival chevrons, persistent TCP streams, periodic UDP data spheres, outer-rim curved redirect arcs, and stage KPI strips.
+- **Zero-Overlap Routing & Collision-Free Labels** — Redirect arcs anchor cleanly to outer cube rim shoulders (never over top-face titles) and a bounding-box collision pass keeps every pipe label clear of all prisms, badges, subtitles, and sibling labels.
+- **Non-Obstructing Docked Inspector & Stationary Hitboxes** — Hovering or clicking any node spotlights connected edges and updates a dedicated zero-CLS docked inspector bar below the canvas — never covering a single pixel of the SVG diagram.
 - **Pan, Zoom & Keyboard Navigation** — Smooth zoom toolbar (`-` / `100%` / `+`), drag-to-pan, `Cmd/Ctrl + Scroll`, double-click zoom, click-to-focus, and `Escape` to reset.
 - **Optional Tactile Audio Hook** — Emits semantic sound events (`hover-tick`, `stage-drop`, `switch`, `zoom-in`, `zoom-out`) that plug directly into Web Audio engines like **Tono**.
 - **Standalone & SSR-Safe** — Self-contained `dist/axon.css` with scoped `.axon-*` classes, `prefers-reduced-motion` support, and unique React `useId()` SVG definitions.
@@ -253,9 +254,27 @@ const midnightBlueprint: AxonThemeTokens = {
 
 ---
 
-### 5. Customizable Animations
+### 5. Customizable Animations & Pipe Transport (`tcp` vs `udp`)
 
-Fine-tune prism drop-in motion, pipe packet flow speed, and spotlight dimming on either `spec.animation` or `<AxonMap animation={...} />`. All presets use exponential ease-out curves (never bounce) and automatically yield to `prefers-reduced-motion: reduce`.
+Fine-tune prism drop-in motion, directional pipe connect draw-in (`connectDurationMs`), pipe packet flow speed, and spotlight dimming on either `spec.animation` or `<AxonMap animation={...} />`. All presets use exponential ease-out curves (never bounce) and automatically yield to `prefers-reduced-motion: reduce`.
+
+Pipes support two transport modes:
+- **`tcp` / `stream` *(default)*** — Persistent directional dashed stream with `from → to` connect draw-in and arrival chevron.
+- **`udp` / `packet`** — Lightweight dotted guide route that periodically fires Risograph data spheres (`packetIntervalMs`, `packetDurationMs`, `packetCount` 1–4, `packetColor`) from `from → to` with a destination arrival pulse (and a static midpoint indicator under `prefers-reduced-motion: reduce`).
+
+```yaml
+pipes:
+  - id: rum-pulse
+    from: headless
+    to: edge
+    label: RUM Pulse
+    kind: redirect
+    transport: udp          # "tcp" | "udp" | "stream" | "packet"
+    packetIntervalMs: 2000  # launch cadence in ms (default: 2200)
+    packetDurationMs: 950   # travel duration in ms (default: 1100)
+    packetCount: 2          # 1–4 staggered spheres per burst (default: 1)
+    packetColor: "#FE5226"  # optional custom sphere fill
+```
 
 ```tsx
 <AxonMap
@@ -267,17 +286,18 @@ Fine-tune prism drop-in motion, pipe packet flow speed, and spotlight dimming on
     dropDistancePx: 22,
     easing: "cubic-bezier(0.16, 1, 0.3, 1)",
     pipeFlowSpeedSec: 1.8,
+    connectDurationMs: 520,
     spotlightDimOpacity: 0.28,
   }}
 />
 ```
 
-| Preset | `dropDurationMs` | `dropStaggerMs` | `dropDistancePx` | `pipeFlowSpeedSec` | `spotlightDimOpacity` |
-| --- | --- | --- | --- | --- | --- |
-| `crisp` *(default)* | `420` | `45` | `22` | `1.4` | `0.24` |
-| `smooth` | `560` | `60` | `32` | `1.8` | `0.28` |
-| `dramatic` | `720` | `85` | `48` | `1.1` | `0.18` |
-| `none` | `0` | `0` | `0` | `0` *(disabled)* | `0.28` |
+| Preset | `dropDurationMs` | `dropStaggerMs` | `dropDistancePx` | `pipeFlowSpeedSec` | `connectDurationMs` | `spotlightDimOpacity` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `crisp` *(default)* | `420` | `45` | `22` | `1.4` | `520` | `0.24` |
+| `smooth` | `560` | `60` | `32` | `1.8` | `640` | `0.28` |
+| `dramatic` | `720` | `85` | `48` | `1.1` | `760` | `0.18` |
+| `none` | `0` | `0` | `0` | `0` *(disabled)* | `0` | `0.28` |
 
 ---
 

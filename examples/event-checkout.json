@@ -151,6 +151,10 @@
       "to": "fulfillment",
       "label": "Paid Event",
       "kind": "sync",
+      "transport": "udp",
+      "packetIntervalMs": 2000,
+      "packetDurationMs": 950,
+      "packetCount": 2,
       "color": "#146C3E"
     },
     {
@@ -159,6 +163,10 @@
       "to": "dlq",
       "label": "Retry / DLQ",
       "kind": "redirect",
+      "transport": "udp",
+      "packetIntervalMs": 2600,
+      "packetDurationMs": 1150,
+      "packetCount": 1,
       "color": "#6F2C8C"
     }
   ],

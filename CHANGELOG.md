@@ -4,6 +4,28 @@ All notable changes to **@roier/axon** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] — 2026-12-02
+
+### Added
+- **Periodic UDP / Packet Data-Sphere Transport Mode (`transport: "udp" | "packet"`)**:
+  - Extended `AxonPipe` across TypeScript types, YAML/JSON parser, `createAxonBuilder()`, `defineAxonSpec()`, and SVG renderer with `transport?: "tcp" | "udp" | "stream" | "packet"`, `packetIntervalMs`, `packetDurationMs`, `packetCount` (1–4 staggered spheres per burst), and `packetColor`.
+  - Renders lightweight dotted guide routes with periodic Risograph data spheres (`<animateMotion>` + synchronized destination arrival pulse rings) and automatic static dot fallback under `prefers-reduced-motion: reduce` or `animation={{ enabled: false }}`.
+- **Directional Pipe Connect Draw-In & Arrival Chevrons**:
+  - Newly active pipes smoothly draw in from `from` → `to` (`pathLength="100"`, `--axon-connect-duration`, exponential ease-out) on initial mount and stage transitions before handing off into continuous directional TCP streams or periodic UDP spheres, accompanied by a crisp directional arrival chevron at the destination port.
+  - Added `connectDurationMs` to `AxonAnimationConfig` and `--axon-connect-duration` CSS variable.
+- **Collision-Free Pipe & Label Placement Engine (`src/geometry.ts`)**:
+  - Exported `resolvePipeLabelPlacements`, `computeNodeObstacleRects`, `getOuterRimPorts`, `samplePipeRoute`, `estimatePipeLabelSize`, `expandViewBoxForRects`, and `rectsIntersect`.
+  - Automatically checks every pipe label against all visible node prisms, badges, subtitles, and sibling labels to guarantee zero overlap across every stage.
+
+### Fixed
+- **Zero Cube / Label Overlap on Redirect Arcs**:
+  - Redirect arcs now anchor strictly to outer cube rim shoulder ports (never to the center of the top face) and choose the clearest outward arch around intermediate cubes.
+- **Non-Obstructing Docked Inspector Bar (0 CLS)**:
+  - Moved the node inspector strictly outside `.axon-viewport` into a dedicated fixed-height docked bar between the SVG canvas and the narrative footer so hovering or clicking any cube never covers a single pixel of the diagram and causes zero layout shift.
+- **Built-In Examples & Regression Coverage**:
+  - Updated `headless-migration.yaml`, `edge-caching.yaml`, and `event-checkout.json` to demonstrate both persistent TCP streams and periodic UDP data spheres.
+  - Expanded Vitest coverage to 32 tests including zero-collision geometry assertions across all stages of all built-in specs.
+
 ## [1.1.0] — 2026-12-02
 
 ### Added

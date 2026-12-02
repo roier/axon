@@ -57,6 +57,8 @@ export interface AxonNode {
 
 export type AxonPipeKind = "flow" | "redirect" | "sync";
 
+export type AxonPipeTransport = "tcp" | "udp" | "stream" | "packet";
+
 export interface AxonPipe {
 	/** Unique identifier referenced by stage.activePipes */
 	id: string;
@@ -68,7 +70,17 @@ export interface AxonPipe {
 	label?: string;
 	/** Visual routing style: orthogonal flow, elevated curved redirect arc, or side sync */
 	kind?: AxonPipeKind;
-	/** Enable animated packet dashes (default: true when active) */
+	/** Transport visualization mode: persistent stream ("tcp" | "stream", default) or periodic datagram spheres ("udp" | "packet") */
+	transport?: AxonPipeTransport;
+	/** Interval in milliseconds between periodic sphere launches for UDP/packet pipes (default: 2200) */
+	packetIntervalMs?: number;
+	/** Travel duration in milliseconds for each UDP/packet sphere from source to destination (default: 1100) */
+	packetDurationMs?: number;
+	/** Number of staggered spheres launched per periodic burst (1–4, default: 1) */
+	packetCount?: number;
+	/** Custom fill color for UDP/packet spheres (defaults to pipe color) */
+	packetColor?: string;
+	/** Enable animated packet dashes or spheres (default: true when active) */
 	animated?: boolean;
 	/** Custom stroke hex/CSS color override */
 	color?: string;
@@ -161,6 +173,8 @@ export interface AxonAnimationConfig {
 	easing?: string;
 	/** Base duration in seconds for animated packet flow along active pipes (default: 1.4) */
 	pipeFlowSpeedSec?: number;
+	/** Duration in milliseconds for directional pipe connect draw-in animation (default: 520) */
+	connectDurationMs?: number;
 	/** Opacity applied to dimmed nodes during hover/click spotlight (0–1, default: 0.24) */
 	spotlightDimOpacity?: number;
 }
@@ -173,6 +187,7 @@ export interface ResolvedAxonAnimation {
 	dropDistancePx: number;
 	easing: string;
 	pipeFlowSpeedSec: number;
+	connectDurationMs: number;
 	spotlightDimOpacity: number;
 }
 

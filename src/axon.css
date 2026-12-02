@@ -39,6 +39,7 @@
 	--axon-drop-distance: 22px;
 	--axon-easing: cubic-bezier(0.16, 1, 0.3, 1);
 	--axon-pipe-speed: 1.4s;
+	--axon-connect-duration: 520ms;
 	--axon-spotlight-dim: 0.24;
 
 	width: 100%;
@@ -504,10 +505,10 @@
 	transition: fill 0.32s ease, stroke 0.2s ease, stroke-width 0.2s ease;
 }
 
-/* Pipes & Redirect Arcs */
+/* Pipes, Directional Connect Draw-In, Redirect Arcs & UDP Spheres */
 
 .axon-pipe-group {
-	transition: opacity 0.34s ease;
+	transition: opacity 0.28s ease;
 }
 
 .axon-pipe-group[data-visible="false"] {
@@ -523,10 +524,40 @@
 	opacity: calc(var(--axon-spotlight-dim, 0.24) * 0.72);
 }
 
+.axon-pipe-label {
+	pointer-events: none;
+}
+
 .axon-pipe-track {
 	fill: none;
 	stroke-linecap: round;
 	stroke-linejoin: round;
+}
+
+.axon-pipe-track[data-pipe-connecting="true"] {
+	stroke-dasharray: 100 100;
+	animation: axonPipeDrawIn var(--axon-connect-duration, 520ms) var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+
+.axon-pipe-guide {
+	fill: none;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	transition: stroke 0.28s ease, opacity 0.28s ease;
+}
+
+.axon-pipe-connect-stroke {
+	fill: none;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-dasharray: 100 100;
+	stroke-dashoffset: 0;
+	opacity: 0;
+	pointer-events: none;
+}
+
+.axon-pipe-connect-stroke[data-pipe-connecting="true"] {
+	animation: axonPipeConnectSweep var(--axon-connect-duration, 520ms) var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1)) both;
 }
 
 .axon-pipe-stream {
@@ -547,8 +578,16 @@
 }
 
 .axon-pipe-stream[data-kind="redirect"][data-animated="true"] {
-	stroke-dasharray: 3 7;
+	stroke-dasharray: 4 7;
 	animation: axonPacketFlow calc(var(--axon-pipe-speed, 1.4s) * 1.15) linear infinite;
+}
+
+.axon-pipe-stream[data-animated="true"][data-pipe-connecting="true"] {
+	animation-name: axonPacketFlow, axonStreamReveal;
+	animation-duration: var(--axon-pipe-speed, 1.4s), var(--axon-connect-duration, 520ms);
+	animation-timing-function: linear, var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1));
+	animation-iteration-count: infinite, 1;
+	animation-fill-mode: none, both;
 }
 
 .axon-pipe-stream[data-animated="false"] {
@@ -556,32 +595,46 @@
 	animation: none;
 }
 
-/* Docked / Floating Inspector Card */
+.axon-pipe-arrow {
+	opacity: 1;
+}
 
-.axon-inspector {
-	position: absolute;
-	left: 14px;
-	bottom: 14px;
-	z-index: 5;
-	width: 320px;
-	max-width: calc(100% - 28px);
+.axon-pipe-arrow[data-pipe-connecting="true"] {
+	animation: axonArrowArrive var(--axon-connect-duration, 520ms) var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+
+.axon-udp-static-dot[data-reduced-fallback="true"] {
+	display: none;
+}
+
+/* Dedicated Docked Node Inspector Bar (strictly outside .axon-viewport, 0 CLS) */
+
+.axon-inspector-dock {
+	position: relative;
+	width: 100%;
+	min-height: 70px;
+	padding: 10px 14px;
 	background-color: var(--axon-surface);
-	border: 1.5px solid var(--axon-border-strong);
-	border-radius: var(--axon-radius-md);
-	padding: 12px 14px;
-	box-shadow: var(--axon-shadow-card);
+	border-top: 1px solid var(--axon-header-border, rgba(30, 18, 13, 0.14));
+	display: flex;
+	align-items: center;
+}
+
+.axon-inspector-row {
+	width: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 14px;
+	min-width: 0;
+}
+
+.axon-inspector-main {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
-	animation: axonInspectorReveal 0.22s var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1)) both;
-}
-
-.axon-inspector[data-pinned="false"] {
-	pointer-events: none;
-}
-
-.axon-inspector[data-pinned="true"] {
-	pointer-events: auto;
+	gap: 3px;
+	min-width: 0;
+	flex: 1 1 0;
 }
 
 .axon-inspector-head {
@@ -596,6 +649,7 @@
 	align-items: center;
 	gap: 8px;
 	min-width: 0;
+	flex-wrap: wrap;
 }
 
 .axon-inspector-swatch {
@@ -616,7 +670,7 @@
 
 .axon-inspector-badge {
 	font-family: var(--axon-font-mono);
-	font-size: 11px;
+	font-size: 10.5px;
 	font-weight: 700;
 	text-transform: uppercase;
 	letter-spacing: 0.04em;
@@ -651,23 +705,30 @@
 .axon-inspector-details {
 	margin: 0;
 	font-size: 12px;
-	line-height: 1.48;
+	line-height: 1.4;
 	color: var(--axon-ink-soft);
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
 }
 
 .axon-inspector-metrics {
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
 	gap: 6px;
 	margin: 0;
 	padding: 0;
+	flex-shrink: 0;
 }
 
 .axon-inspector-metric {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	padding: 6px 8px;
+	display: inline-flex;
+	align-items: baseline;
+	gap: 6px;
+	padding: 5px 9px;
 	background-color: var(--axon-paper);
 	border: 1px solid var(--axon-border);
 	border-radius: var(--axon-radius-sm);
@@ -676,7 +737,7 @@
 .axon-inspector-metric dt {
 	margin: 0;
 	font-family: var(--axon-font-mono);
-	font-size: 11px;
+	font-size: 10.5px;
 	font-weight: 700;
 	text-transform: uppercase;
 	letter-spacing: 0.04em;
@@ -690,6 +751,18 @@
 	font-weight: 700;
 	font-variant-numeric: tabular-nums;
 	color: var(--axon-ink);
+}
+
+.axon-inspector-prompt {
+	margin: 0;
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font-family: var(--axon-font-mono);
+	font-size: 11.5px;
+	font-weight: 500;
+	color: var(--axon-muted);
+	line-height: 1.4;
 }
 
 /* Stage Narrative Panel */
@@ -851,6 +924,50 @@
 	}
 }
 
+@keyframes axonPipeDrawIn {
+	0% {
+		stroke-dashoffset: 100;
+	}
+	100% {
+		stroke-dashoffset: 0;
+	}
+}
+
+@keyframes axonPipeConnectSweep {
+	0% {
+		stroke-dashoffset: 100;
+		opacity: 0.95;
+	}
+	78% {
+		stroke-dashoffset: 0;
+		opacity: 0.95;
+	}
+	100% {
+		stroke-dashoffset: 0;
+		opacity: 0;
+	}
+}
+
+@keyframes axonStreamReveal {
+	0%,
+	48% {
+		opacity: 0;
+	}
+	100% {
+		opacity: 1;
+	}
+}
+
+@keyframes axonArrowArrive {
+	0%,
+	64% {
+		opacity: 0;
+	}
+	100% {
+		opacity: 1;
+	}
+}
+
 @keyframes axonNodeDropIn {
 	0% {
 		opacity: 0;
@@ -891,17 +1008,14 @@
 		color: var(--axon-accent-contrast);
 	}
 
-	.axon-inspector {
-		position: relative;
-		left: auto;
-		bottom: auto;
-		width: calc(100% - 20px);
-		max-width: calc(100% - 20px);
-		margin: 8px 10px 10px;
+	.axon-inspector-row {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 8px;
 	}
 
-	.axon-inspector[data-pinned="false"] {
-		pointer-events: auto;
+	.axon-inspector-metrics {
+		justify-content: flex-start;
 	}
 }
 
@@ -917,15 +1031,27 @@
 .axon-root[data-motion="off"] .axon-spotlight,
 .axon-root[data-motion="off"] .axon-face,
 .axon-root[data-motion="off"] .axon-pipe-group,
+.axon-root[data-motion="off"] .axon-pipe-guide,
 .axon-root[data-motion="off"] .axon-pipe-stream {
 	transition: none;
 }
 
 .axon-root[data-motion="off"] .axon-node-enter,
+.axon-root[data-motion="off"] .axon-pipe-track,
+.axon-root[data-motion="off"] .axon-pipe-connect-stroke,
 .axon-root[data-motion="off"] .axon-pipe-stream,
-.axon-root[data-motion="off"] .axon-inspector,
+.axon-root[data-motion="off"] .axon-pipe-arrow,
 .axon-root[data-motion="off"] .axon-narrative-body {
 	animation: none;
+}
+
+.axon-root[data-motion="off"] .axon-pipe-track {
+	stroke-dasharray: none;
+	stroke-dashoffset: 0;
+}
+
+.axon-root[data-motion="off"] .axon-pipe-connect-stroke {
+	display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -939,14 +1065,35 @@
 	.axon-spotlight,
 	.axon-face,
 	.axon-pipe-group,
+	.axon-pipe-guide,
 	.axon-pipe-stream {
 		transition: none;
 	}
 
 	.axon-node-enter,
+	.axon-pipe-track,
+	.axon-pipe-connect-stroke,
 	.axon-pipe-stream,
-	.axon-inspector,
+	.axon-pipe-arrow,
 	.axon-narrative-body {
 		animation: none;
+	}
+
+	.axon-pipe-track {
+		stroke-dasharray: none;
+		stroke-dashoffset: 0;
+	}
+
+	.axon-pipe-connect-stroke {
+		display: none;
+	}
+
+	.axon-udp-packet,
+	.axon-udp-arrival {
+		display: none;
+	}
+
+	.axon-udp-static-dot[data-reduced-fallback="true"] {
+		display: inline;
 	}
 }

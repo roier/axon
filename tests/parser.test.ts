@@ -213,4 +213,65 @@ stages:
 `);
 		expect(badViewBox.error).toMatch(/viewBox/i);
 	});
+
+	it("parses and validates UDP/packet pipe transport options in YAML and JSON", () => {
+		const yaml = `
+title: UDP Transport Test
+nodes:
+  - id: a
+    title: Producer
+    palette: cobalt
+    x: 0
+    y: 0
+  - id: b
+    title: Collector
+    palette: emerald
+    x: 1.5
+    y: 0
+pipes:
+  - id: p-udp
+    from: a
+    to: b
+    label: Telemetry
+    transport: udp
+    packetIntervalMs: 1800
+    packetDurationMs: 900
+    packetCount: 3
+    packetColor: "#FE5226"
+  - id: p-packet
+    from: b
+    to: a
+    transport: packet
+    packetCount: 2
+stages:
+  - id: s1
+    label: Live
+    headline: Datagram pulses
+    summary: Periodic UDP spheres.
+    activeNodes: [a, b]
+    activePipes: [p-udp, p-packet]
+`;
+		const ok = parseAxonSpec(yaml);
+		expect(ok.error).toBeUndefined();
+		expect(ok.spec?.pipes[0]).toMatchObject({
+			id: "p-udp",
+			transport: "udp",
+			packetIntervalMs: 1800,
+			packetDurationMs: 900,
+			packetCount: 3,
+			packetColor: "#FE5226",
+		});
+		expect(ok.spec?.pipes[1]?.transport).toBe("packet");
+
+		const badTransport = parseAxonSpec(yaml.replace("transport: udp", "transport: quic"));
+		expect(badTransport.error).toMatch(/transport/i);
+
+		const badCount = parseAxonSpec(yaml.replace("packetCount: 3", "packetCount: 9"));
+		expect(badCount.error).toMatch(/packetCount/i);
+
+		const badInterval = parseAxonSpec(
+			yaml.replace("packetIntervalMs: 1800", "packetIntervalMs: -50"),
+		);
+		expect(badInterval.error).toMatch(/packetIntervalMs/i);
+	});
 });

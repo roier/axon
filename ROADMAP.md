@@ -29,5 +29,6 @@ Planned milestones and incremental improvements for **[@roier/axon](https://gith
 
 ## Geometry Reliability & Releases
 
-- [ ] **Auto-layout overlap & label-clipping regression tests** — Expand `tests/geometry.test.ts` to test dense grids, negative coordinates, long pipe labels, and tight `viewBox` framing across wide and tall aspect ratios.
-- [x] **`CHANGELOG.md` & `v1.1.0` release** — Added `CHANGELOG.md`, updated `README.md` with TypeScript Builder, theme, and animation docs, verified `npm run prepublishOnly`, and tagged `v1.1.0`.
+- [x] **Collision-free label placement, outer-rim redirect arcs & overlap regression tests (`v1.2.0`)** — Anchored redirect arcs to outer cube rim shoulders, added explicit AABB collision avoidance for pipe labels against prisms/badges/subtitles/siblings, and verified zero overlap across every stage of all built-in examples.
+- [x] **Non-obstructing docked inspector, directional connect draw-in & periodic UDP data spheres (`v1.2.0`)** — Moved the node inspector outside the SVG canvas into a zero-CLS docked bar, added `from → to` draw-in animations with arrival chevrons, and shipped `transport: "udp" | "packet"` periodic datagram spheres.
+- [x] **`CHANGELOG.md` & `v1.1.0` / `v1.2.0` releases** — Documented TypeScript Builder, themes, animations, collision-free routing, docked inspector, directional draw-in, and UDP data-sphere transport.

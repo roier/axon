@@ -67,6 +67,11 @@ describe("createAxonBuilder (fluent strongly-typed builder)", () => {
 				to: "origin",
 				label: "Origin Fetch",
 				kind: "sync",
+				transport: "udp",
+				packetIntervalMs: 2000,
+				packetDurationMs: 950,
+				packetCount: 2,
+				packetColor: "#146C3E",
 			})
 			.stage({
 				id: "warmup",
@@ -98,6 +103,13 @@ describe("createAxonBuilder (fluent strongly-typed builder)", () => {
 		expect(spec.palettes?.vermilion?.top).toBe("#FF5C33");
 		expect(spec.nodes).toHaveLength(3);
 		expect(spec.pipes).toHaveLength(2);
+		expect(spec.pipes[1]).toMatchObject({
+			transport: "udp",
+			packetIntervalMs: 2000,
+			packetDurationMs: 950,
+			packetCount: 2,
+			packetColor: "#146C3E",
+		});
 		expect(spec.stages).toHaveLength(2);
 		expect(parseAxonSpec(spec).error).toBeUndefined();
 	});
@@ -254,6 +266,15 @@ function _compileTimeTypeSafetyChecks() {
 		from: "alpha",
 		// @ts-expect-error "gamma" is not a registered node ID
 		to: "gamma",
+	});
+
+	// 2b. Invalid `transport` mode in builder.pipe()
+	twoNodes.pipe({
+		id: "bad-transport",
+		from: "alpha",
+		to: "beta",
+		// @ts-expect-error "quic" is not a valid AxonPipeTransport
+		transport: "quic",
 	});
 
 	// 3. Invalid unregistered palette name in builder.node()

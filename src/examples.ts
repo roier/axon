@@ -95,6 +95,10 @@ pipes:
     to: dns
     label: 302 Geo Hop
     kind: redirect
+    transport: udp
+    packetIntervalMs: 2200
+    packetDurationMs: 1050
+    packetCount: 1
     color: "#C8281D"
   - id: dns-edge
     from: dns
@@ -131,6 +135,16 @@ pipes:
     label: 301 Cutover
     kind: redirect
     color: "#B45309"
+  - id: rum-pulse
+    from: headless
+    to: edge
+    label: RUM Pulse
+    kind: redirect
+    transport: udp
+    packetIntervalMs: 2000
+    packetDurationMs: 950
+    packetCount: 2
+    color: "#FE5226"
 stages:
   - id: legacy
     label: 01 Legacy
@@ -204,6 +218,7 @@ stages:
       - edge-headless
       - headless-api
       - cutover-redirect
+      - rum-pulse
     callout: Instant 301 consolidation preserves SEO equity while cutting mobile TBT to 0ms.
     metrics:
       - label: Edge Traffic
@@ -230,6 +245,7 @@ stages:
       - dns-edge
       - edge-headless
       - headless-api
+      - rum-pulse
     callout: Full migration complete — zero legacy apps, 0 CLS, and 100/100 Performance on Desktop and Mobile.
     metrics:
       - label: Mobile LCP
@@ -368,7 +384,21 @@ pipes:
     from: shield
     to: origin
     kind: sync
+    transport: udp
+    packetIntervalMs: 2400
+    packetDurationMs: 1000
+    packetCount: 1
     label: Coalesced
+    color: "#146C3E"
+  - id: cache-purge
+    from: origin
+    to: edge-pop
+    kind: redirect
+    transport: udp
+    packetIntervalMs: 2600
+    packetDurationMs: 1200
+    packetCount: 2
+    label: Purge Pulse
     color: "#146C3E"
 stages:
   - id: cold-origin
@@ -413,6 +443,7 @@ stages:
       - eu-edge
       - ap-edge
       - edge-origin
+      - cache-purge
     callout: Cold cache invalidations can still trigger thundering-herd misses from 300 PoPs simultaneously.
     metrics:
       - label: Global TTFB p95
@@ -441,6 +472,7 @@ stages:
       - ap-edge
       - edge-shield
       - shield-origin
+      - cache-purge
     callout: Origin load drops 96.6% even during flash drops, keeping p95 TTFB locked under 28ms worldwide.
     metrics:
       - label: Global TTFB p95
@@ -607,6 +639,10 @@ export const EVENT_CHECKOUT_JSON = `{
       "to": "fulfillment",
       "label": "Paid Event",
       "kind": "sync",
+      "transport": "udp",
+      "packetIntervalMs": 2000,
+      "packetDurationMs": 950,
+      "packetCount": 2,
       "color": "#146C3E"
     },
     {
@@ -615,6 +651,10 @@ export const EVENT_CHECKOUT_JSON = `{
       "to": "dlq",
       "label": "Retry / DLQ",
       "kind": "redirect",
+      "transport": "udp",
+      "packetIntervalMs": 2600,
+      "packetDurationMs": 1150,
+      "packetCount": 1,
       "color": "#6F2C8C"
     }
   ],

@@ -10,6 +10,13 @@ export interface IsoPoint {
 	y: number;
 }
 
+export interface AxonRect {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+}
+
 export interface PrismGeometry {
 	node: AxonNode;
 	center: IsoPoint;
@@ -36,7 +43,25 @@ export interface PipeRouteGeometry {
 	path: string;
 	start: IsoPoint;
 	end: IsoPoint;
+	/** Exact midpoint along the SVG path (t = 0.5) */
+	midPoint: IsoPoint;
+	/** Default label anchor point (refined by resolvePipeLabelPlacements) */
 	labelPoint: IsoPoint;
+	/** Tangent angle in degrees at the destination port (for directional arrow heads) */
+	endAngleDeg: number;
+	/** Quadratic Bezier control point for curved redirect arcs */
+	controlPoint?: IsoPoint;
+	/** Outward unit normal for curved redirect arcs */
+	outwardNormal?: IsoPoint;
+	/** Polyline vertices for orthogonal flow/sync pipes */
+	polyline?: IsoPoint[];
+}
+
+export interface PipeLabelPlacement {
+	point: IsoPoint;
+	rect: AxonRect;
+	width: number;
+	height: number;
 }
 
 /** Standard 2:1 isometric projection basis vectors */
@@ -48,14 +73,22 @@ export const ISO_V_DY = 76;
 export const DEFAULT_NODE_WIDTH = 74;
 export const DEFAULT_NODE_HEIGHT = 28;
 
+function round2(n: number): number {
+	return Number(n.toFixed(2));
+}
+
+function round1(n: number): number {
+	return Number(n.toFixed(1));
+}
+
 /**
  * Projects 2D grid coordinates (x = U-axis down-right, y = V-axis down-left)
  * into crisp 2:1 isometric SVG coordinates.
  */
 export function projectIso(x: number, y: number): IsoPoint {
 	return {
-		x: Number((x * ISO_U_DX + y * ISO_V_DX).toFixed(2)),
-		y: Number((x * ISO_U_DY + y * ISO_V_DY).toFixed(2)),
+		x: round2(x * ISO_U_DX + y * ISO_V_DX),
+		y: round2(x * ISO_U_DY + y * ISO_V_DY),
 	};
 }
 
@@ -70,26 +103,66 @@ export function computeCubePorts(
 ): CubePorts {
 	return {
 		BL: {
-			x: Number((center.x - w * 0.5).toFixed(2)),
-			y: Number((center.y - d * 0.5 + h * 0.44).toFixed(2)),
+			x: round2(center.x - w * 0.5),
+			y: round2(center.y - d * 0.5 + h * 0.44),
 		},
 		BR: {
-			x: Number((center.x + w * 0.5).toFixed(2)),
-			y: Number((center.y - d * 0.5 + h * 0.44).toFixed(2)),
+			x: round2(center.x + w * 0.5),
+			y: round2(center.y - d * 0.5 + h * 0.44),
 		},
 		FR: {
-			x: Number((center.x + w * 0.5).toFixed(2)),
-			y: Number((center.y + d * 0.5 + h * 0.52).toFixed(2)),
+			x: round2(center.x + w * 0.5),
+			y: round2(center.y + d * 0.5 + h * 0.52),
 		},
 		FL: {
-			x: Number((center.x - w * 0.5).toFixed(2)),
-			y: Number((center.y + d * 0.5 + h * 0.52).toFixed(2)),
+			x: round2(center.x - w * 0.5),
+			y: round2(center.y + d * 0.5 + h * 0.52),
 		},
 		TOP: {
-			x: Number(center.x.toFixed(2)),
-			y: Number((center.y - d * 0.2).toFixed(2)),
+			x: round2(center.x),
+			y: round2(center.y - d * 0.2),
 		},
 	};
+}
+
+/**
+ * Computes 6 outer diamond rim shoulder ports on a prism.
+ * All ports sit strictly on the outer perimeter of the top diamond —
+ * completely clear of the centered top-face title, top badge, and bottom subtitle.
+ */
+export function getOuterRimPorts(prism: PrismGeometry): IsoPoint[] {
+	const { center: c, w, d } = prism;
+	return [
+		{ x: round2(c.x + w * 0.56), y: round2(c.y - d * 0.44) }, // Upper-Right shoulder
+		{ x: round2(c.x + w), y: round2(c.y) }, // East corner
+		{ x: round2(c.x + w * 0.56), y: round2(c.y + d * 0.44) }, // Lower-Right shoulder
+		{ x: round2(c.x - w * 0.56), y: round2(c.y - d * 0.44) }, // Upper-Left shoulder
+		{ x: round2(c.x - w), y: round2(c.y) }, // West corner
+		{ x: round2(c.x - w * 0.56), y: round2(c.y + d * 0.44) }, // Lower-Left shoulder
+	];
+}
+
+function pickOuterRimPort(prism: PrismGeometry, target: IsoPoint): IsoPoint {
+	const ports = getOuterRimPorts(prism);
+	const dx = (target.x - prism.center.x) / Math.max(1, prism.w);
+	const dy = (target.y - prism.center.y) / Math.max(1, prism.d);
+	const len = Math.hypot(dx, dy) || 1;
+	const ux = dx / len;
+	const uy = dy / len;
+
+	let best = ports[0];
+	let bestDot = Number.NEGATIVE_INFINITY;
+	for (const pt of ports) {
+		const px = (pt.x - prism.center.x) / Math.max(1, prism.w);
+		const py = (pt.y - prism.center.y) / Math.max(1, prism.d);
+		const pLen = Math.hypot(px, py) || 1;
+		const dot = (px / pLen) * ux + (py / pLen) * uy;
+		if (dot > bestDot) {
+			bestDot = dot;
+			best = pt;
+		}
+	}
+	return best;
 }
 
 /**
@@ -97,7 +170,7 @@ export function computeCubePorts(
  */
 export function computePrismGeometry(node: AxonNode): PrismGeometry {
 	const w = node.width ?? DEFAULT_NODE_WIDTH;
-	const d = node.depth ?? Number((w / 2).toFixed(2));
+	const d = node.depth ?? round2(w / 2);
 	const h = node.height ?? DEFAULT_NODE_HEIGHT;
 	const center = projectIso(node.x, node.y);
 	const ports = computeCubePorts(center, w, d, h);
@@ -110,6 +183,86 @@ export function computePrismGeometry(node: AxonNode): PrismGeometry {
 		h,
 		ports,
 	};
+}
+
+/**
+ * Axis-aligned bounding box intersection test.
+ */
+export function rectsIntersect(a: AxonRect, b: AxonRect): boolean {
+	return (
+		a.x < b.x + b.width &&
+		a.x + a.width > b.x &&
+		a.y < b.y + b.height &&
+		a.y + a.height > b.y
+	);
+}
+
+function rectIntersectionArea(a: AxonRect, b: AxonRect): number {
+	const ox = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+	if (ox <= 0) return 0;
+	const oy = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+	if (oy <= 0) return 0;
+	return ox * oy;
+}
+
+function inflateRect(r: AxonRect, pad: number): AxonRect {
+	return {
+		x: r.x - pad,
+		y: r.y - pad,
+		width: r.width + pad * 2,
+		height: r.height + pad * 2,
+	};
+}
+
+function pointInRect(pt: IsoPoint, r: AxonRect): boolean {
+	return (
+		pt.x >= r.x &&
+		pt.x <= r.x + r.width &&
+		pt.y >= r.y &&
+		pt.y <= r.y + r.height
+	);
+}
+
+/**
+ * Computes obstacle bounding boxes for a node prism, its floating badge pill,
+ * and its grounded subtitle — used by collision-free pipe & label placement.
+ */
+export function computeNodeObstacleRects(
+	prism: PrismGeometry,
+	margin = 6,
+): AxonRect[] {
+	const { node, center, w, d, h } = prism;
+	const rects: AxonRect[] = [
+		// Full prism silhouette (top face, title, left/right faces)
+		{
+			x: round1(center.x - w - margin),
+			y: round1(center.y - d - margin),
+			width: round1(w * 2 + margin * 2),
+			height: round1(d * 2 + h + margin * 2),
+		},
+	];
+
+	if (node.badge) {
+		const badgeWidth = Math.max(76, node.badge.length * 6.0 + 18);
+		rects.push({
+			x: round1(center.x - badgeWidth / 2 - margin),
+			y: round1(center.y - d - 26 - margin),
+			width: round1(badgeWidth + margin * 2),
+			height: round1(18 + margin * 2),
+		});
+	}
+
+	if (node.subtitle) {
+		const subWidth = Math.max(60, node.subtitle.length * 6.0 + 14);
+		rects.push({
+			x: round1(center.x - subWidth / 2 - margin),
+			y: round1(center.y + d + h + 7 - margin),
+			width: round1(subWidth + margin * 2),
+			height: round1(16 + margin * 2),
+		});
+	}
+
+	return rects;
 }
 
 /**
@@ -189,16 +342,16 @@ export function isoPipePoints(
 	const a1 = a * t;
 	const a2 = a * (1 - t);
 	const p1: IsoPoint = {
-		x: Number((start.x + 2 * a1).toFixed(2)),
-		y: Number((start.y + a1).toFixed(2)),
+		x: round2(start.x + 2 * a1),
+		y: round2(start.y + a1),
 	};
 	const p2: IsoPoint = {
-		x: Number((p1.x - 2 * b).toFixed(2)),
-		y: Number((p1.y + b).toFixed(2)),
+		x: round2(p1.x - 2 * b),
+		y: round2(p1.y + b),
 	};
 	const p3: IsoPoint = {
-		x: Number((p2.x + 2 * a2).toFixed(2)),
-		y: Number((p2.y + a2).toFixed(2)),
+		x: round2(p2.x + 2 * a2),
+		y: round2(p2.y + a2),
 	};
 	return [start, p1, p2, p3];
 }
@@ -222,18 +375,29 @@ export function isoSidePipePoints(
 
 	const b1 = b * t;
 	const p1: IsoPoint = {
-		x: Number((start.x - 2 * b1).toFixed(2)),
-		y: Number((start.y + b1).toFixed(2)),
+		x: round2(start.x - 2 * b1),
+		y: round2(start.y + b1),
 	};
 	const p2: IsoPoint = {
-		x: Number((p1.x + 2 * a).toFixed(2)),
-		y: Number((p1.y + a).toFixed(2)),
+		x: round2(p1.x + 2 * a),
+		y: round2(p1.y + a),
 	};
 	return [start, p1, p2, end];
 }
 
+function preferredUpwardNormal(from: IsoPoint, to: IsoPoint): IsoPoint {
+	const dx = to.x - from.x;
+	const dy = to.y - from.y;
+	const dist = Math.hypot(dx, dy);
+	if (dist < 1e-6) return { x: 0, y: -1 };
+	const n1 = { x: -dy / dist, y: dx / dist };
+	const n2 = { x: dy / dist, y: -dx / dist };
+	return n1.y <= n2.y ? n1 : n2;
+}
+
 /**
  * Picks optimal start & end ports between two isometric prisms based on grid delta.
+ * Redirect arcs anchor strictly to outer rim shoulder ports (never the top-face center).
  */
 export function selectPipePorts(
 	from: PrismGeometry,
@@ -241,15 +405,19 @@ export function selectPipePorts(
 	kind: AxonPipe["kind"] = "flow",
 ): { start: IsoPoint; end: IsoPoint } {
 	if (kind === "redirect") {
+		const n = preferredUpwardNormal(from.center, to.center);
+		const dist = Math.hypot(
+			to.center.x - from.center.x,
+			to.center.y - from.center.y,
+		);
+		const bow = Math.max(82, Math.min(165, dist * 0.42));
+		const target: IsoPoint = {
+			x: (from.center.x + to.center.x) / 2 + n.x * bow,
+			y: (from.center.y + to.center.y) / 2 + n.y * bow,
+		};
 		return {
-			start: {
-				x: from.center.x,
-				y: Number((from.center.y - from.d * 0.25).toFixed(2)),
-			},
-			end: {
-				x: to.center.x,
-				y: Number((to.center.y - to.d * 0.25).toFixed(2)),
-			},
+			start: pickOuterRimPort(from, target),
+			end: pickOuterRimPort(to, target),
 		};
 	}
 
@@ -269,10 +437,26 @@ export function selectPipePorts(
 	return { start: from.ports.BR, end: to.ports.FL };
 }
 
-function polylineMidpoint(points: IsoPoint[]): IsoPoint {
-	if (points.length === 0) return { x: 0, y: 0 };
-	if (points.length === 1) return points[0];
+function samplePolyline(
+	points: IsoPoint[],
+	t: number,
+): { point: IsoPoint; tangent: IsoPoint; normal: IsoPoint } {
+	if (points.length === 0) {
+		return {
+			point: { x: 0, y: 0 },
+			tangent: { x: 1, y: 0 },
+			normal: { x: 0, y: -1 },
+		};
+	}
+	if (points.length === 1) {
+		return {
+			point: points[0],
+			tangent: { x: 1, y: 0 },
+			normal: { x: 0, y: -1 },
+		};
+	}
 
+	const clampedT = Math.max(0, Math.min(1, t));
 	let total = 0;
 	const segLengths: number[] = [];
 	for (let i = 0; i < points.length - 1; i += 1) {
@@ -284,63 +468,445 @@ function polylineMidpoint(points: IsoPoint[]): IsoPoint {
 		total += len;
 	}
 
-	if (total < 1e-6) return points[0];
-	const half = total / 2;
+	if (total < 1e-6) {
+		return {
+			point: points[0],
+			tangent: { x: 1, y: 0 },
+			normal: { x: 0, y: -1 },
+		};
+	}
+
+	const targetDist = total * clampedT;
 	let acc = 0;
 	for (let i = 0; i < segLengths.length; i += 1) {
 		const len = segLengths[i];
-		if (acc + len >= half) {
-			const ratio = len > 0 ? (half - acc) / len : 0;
+		if (acc + len >= targetDist || i === segLengths.length - 1) {
+			const ratio = len > 0 ? Math.max(0, Math.min(1, (targetDist - acc) / len)) : 0;
+			const p0 = points[i];
+			const p1 = points[i + 1];
+			const dx = p1.x - p0.x;
+			const dy = p1.y - p0.y;
+			const segLen = Math.hypot(dx, dy) || 1;
+			const tx = dx / segLen;
+			const ty = dy / segLen;
+			// Prefer upward normal for readability
+			const n1 = { x: -ty, y: tx };
+			const n2 = { x: ty, y: -tx };
+			const normal = n1.y <= n2.y ? n1 : n2;
 			return {
-				x: Number(
-					(points[i].x + (points[i + 1].x - points[i].x) * ratio).toFixed(1),
-				),
-				y: Number(
-					(points[i].y + (points[i + 1].y - points[i].y) * ratio).toFixed(1),
-				),
+				point: {
+					x: round1(p0.x + dx * ratio),
+					y: round1(p0.y + dy * ratio),
+				},
+				tangent: { x: tx, y: ty },
+				normal,
 			};
 		}
 		acc += len;
 	}
 
-	return points[Math.floor(points.length / 2)];
+	return {
+		point: points[points.length - 1],
+		tangent: { x: 1, y: 0 },
+		normal: { x: 0, y: -1 },
+	};
+}
+
+function sampleQuadBezier(
+	start: IsoPoint,
+	ctrl: IsoPoint,
+	end: IsoPoint,
+	t: number,
+	outwardNormal?: IsoPoint,
+): { point: IsoPoint; tangent: IsoPoint; normal: IsoPoint } {
+	const u = 1 - t;
+	const x = u * u * start.x + 2 * u * t * ctrl.x + t * t * end.x;
+	const y = u * u * start.y + 2 * u * t * ctrl.y + t * t * end.y;
+	const dxdt = 2 * u * (ctrl.x - start.x) + 2 * t * (end.x - ctrl.x);
+	const dydt = 2 * u * (ctrl.y - start.y) + 2 * t * (end.y - ctrl.y);
+	const len = Math.hypot(dxdt, dydt) || 1;
+	const tx = dxdt / len;
+	const ty = dydt / len;
+	const n1 = { x: -ty, y: tx };
+	const n2 = { x: ty, y: -tx };
+	let normal = n1.y <= n2.y ? n1 : n2;
+	if (outwardNormal) {
+		const dot1 = n1.x * outwardNormal.x + n1.y * outwardNormal.y;
+		const dot2 = n2.x * outwardNormal.x + n2.y * outwardNormal.y;
+		normal = dot1 >= dot2 ? n1 : n2;
+	}
+	return {
+		point: { x: round1(x), y: round1(y) },
+		tangent: { x: tx, y: ty },
+		normal,
+	};
 }
 
 /**
- * Computes the complete SVG path, endpoints, and label midpoint for any pipe.
+ * Samples a point, unit tangent, and unit normal at `t ∈ [0, 1]` along any pipe route.
+ */
+export function samplePipeRoute(
+	route: PipeRouteGeometry,
+	t: number,
+): { point: IsoPoint; tangent: IsoPoint; normal: IsoPoint } {
+	if (route.controlPoint) {
+		return sampleQuadBezier(
+			route.start,
+			route.controlPoint,
+			route.end,
+			t,
+			route.outwardNormal,
+		);
+	}
+	return samplePolyline(route.polyline ?? [route.start, route.end], t);
+}
+
+function computeEndAngleDeg(
+	points: IsoPoint[],
+	fallbackStart: IsoPoint,
+	fallbackEnd: IsoPoint,
+): number {
+	for (let i = points.length - 1; i >= 1; i -= 1) {
+		const dx = points[i].x - points[i - 1].x;
+		const dy = points[i].y - points[i - 1].y;
+		if (Math.hypot(dx, dy) > 0.5) {
+			return round1((Math.atan2(dy, dx) * 180) / Math.PI);
+		}
+	}
+	return round1(
+		(Math.atan2(
+			fallbackEnd.y - fallbackStart.y,
+			fallbackEnd.x - fallbackStart.x,
+		) *
+			180) /
+			Math.PI,
+	);
+}
+
+function buildRedirectCandidate(
+	from: PrismGeometry,
+	to: PrismGeometry,
+	normal: IsoPoint,
+): {
+	start: IsoPoint;
+	end: IsoPoint;
+	ctrl: IsoPoint;
+	outwardNormal: IsoPoint;
+	midPoint: IsoPoint;
+} {
+	const centerDist = Math.hypot(
+		to.center.x - from.center.x,
+		to.center.y - from.center.y,
+	);
+	const sideClearance =
+		Math.abs(normal.x) * Math.max(from.w, to.w) * 0.52 +
+		Math.abs(normal.y) * Math.max(from.d, to.d) * 0.65;
+	const provisionalBow = Math.max(
+		86,
+		Math.min(176, centerDist * 0.36 + sideClearance),
+	);
+	const provisionalTarget: IsoPoint = {
+		x: (from.center.x + to.center.x) / 2 + normal.x * provisionalBow,
+		y: (from.center.y + to.center.y) / 2 + normal.y * provisionalBow,
+	};
+
+	const start = pickOuterRimPort(from, provisionalTarget);
+	const end = pickOuterRimPort(to, provisionalTarget);
+
+	const seDx = end.x - start.x;
+	const seDy = end.y - start.y;
+	const seDist = Math.hypot(seDx, seDy) || 1;
+	const sn1 = { x: -seDy / seDist, y: seDx / seDist };
+	const sn2 = { x: seDy / seDist, y: -seDx / seDist };
+	const dot1 = sn1.x * normal.x + sn1.y * normal.y;
+	const dot2 = sn2.x * normal.x + sn2.y * normal.y;
+	const outward = dot1 >= dot2 ? sn1 : sn2;
+
+	const finalBow = Math.max(76, Math.min(168, seDist * 0.42 + sideClearance * 0.45));
+	const ctrl: IsoPoint = {
+		x: round1((start.x + end.x) / 2 + outward.x * finalBow),
+		y: round1((start.y + end.y) / 2 + outward.y * finalBow),
+	};
+	const midPoint: IsoPoint = {
+		x: round1(0.25 * start.x + 0.5 * ctrl.x + 0.25 * end.x),
+		y: round1(0.25 * start.y + 0.5 * ctrl.y + 0.25 * end.y),
+	};
+
+	return { start, end, ctrl, outwardNormal: outward, midPoint };
+}
+
+/**
+ * Computes the complete SVG path, outer-rim endpoints, directional tangent angle,
+ * and label midpoint for any pipe. When `obstaclePrisms` is provided, redirect
+ * arcs automatically choose the clearest arch side around intermediate cubes.
  */
 export function computePipeRoute(
 	pipe: AxonPipe,
 	from: PrismGeometry,
 	to: PrismGeometry,
+	obstaclePrisms?: PrismGeometry[],
 ): PipeRouteGeometry {
 	const kind = pipe.kind ?? "flow";
-	const { start, end } = selectPipePorts(from, to, kind);
 
 	if (kind === "redirect") {
-		const dist = Math.hypot(end.x - start.x, end.y - start.y);
-		const lift = Math.max(48, Math.min(130, dist * 0.34));
-		const ctrlX = Number(((start.x + end.x) / 2).toFixed(1));
-		const ctrlY = Number((Math.min(start.y, end.y) - lift).toFixed(1));
-		const path = `M ${start.x} ${start.y} Q ${ctrlX} ${ctrlY} ${end.x} ${end.y}`;
-		// Quadratic Bezier point at t = 0.5
-		const labelPoint: IsoPoint = {
-			x: Number((0.25 * start.x + 0.5 * ctrlX + 0.25 * end.x).toFixed(1)),
-			y: Number((0.25 * start.y + 0.5 * ctrlY + 0.25 * end.y).toFixed(1)),
+		const dx = to.center.x - from.center.x;
+		const dy = to.center.y - from.center.y;
+		const dist = Math.hypot(dx, dy);
+		const nA = dist > 1e-6 ? { x: -dy / dist, y: dx / dist } : { x: 0, y: -1 };
+		const nB = dist > 1e-6 ? { x: dy / dist, y: -dx / dist } : { x: 0, y: 1 };
+		const normals = nA.y <= nB.y ? [nA, nB] : [nB, nA];
+
+		const obstacleRects =
+			obstaclePrisms && obstaclePrisms.length > 0
+				? obstaclePrisms.flatMap((p) => computeNodeObstacleRects(p, 4))
+				: [];
+
+		let chosen = buildRedirectCandidate(from, to, normals[0]);
+		if (obstacleRects.length > 0) {
+			let bestScore = Number.POSITIVE_INFINITY;
+			for (let idx = 0; idx < normals.length; idx += 1) {
+				const candidate = buildRedirectCandidate(from, to, normals[idx]);
+				let hits = 0;
+				const samples = [0.18, 0.3, 0.42, 0.5, 0.58, 0.7, 0.82];
+				for (const t of samples) {
+					const pt = sampleQuadBezier(
+						candidate.start,
+						candidate.ctrl,
+						candidate.end,
+						t,
+						candidate.outwardNormal,
+					).point;
+					for (const rect of obstacleRects) {
+						if (pointInRect(pt, rect)) {
+							hits += 1;
+						}
+					}
+				}
+				// Slight preference for the upward arch when collision counts tie
+				const score = hits * 100 + idx * 5;
+				if (score < bestScore) {
+					bestScore = score;
+					chosen = candidate;
+				}
+			}
+		}
+
+		const path = `M ${chosen.start.x} ${chosen.start.y} Q ${chosen.ctrl.x} ${chosen.ctrl.y} ${chosen.end.x} ${chosen.end.y}`;
+		const endAngleDeg = round1(
+			(Math.atan2(
+				chosen.end.y - chosen.ctrl.y,
+				chosen.end.x - chosen.ctrl.x,
+			) *
+				180) /
+				Math.PI,
+		);
+
+		return {
+			path,
+			start: chosen.start,
+			end: chosen.end,
+			midPoint: chosen.midPoint,
+			labelPoint: chosen.midPoint,
+			endAngleDeg,
+			controlPoint: chosen.ctrl,
+			outwardNormal: chosen.outwardNormal,
 		};
-		return { path, start, end, labelPoint };
 	}
 
+	const { start, end } = selectPipePorts(from, to, kind);
 	const points =
 		kind === "sync"
 			? isoSidePipePoints(start, end, 0.5)
 			: isoPipePoints(start, end, 0.5);
+	const midPoint = samplePolyline(points, 0.5).point;
+	const endAngleDeg = computeEndAngleDeg(points, start, end);
 
 	return {
 		path: isoRoundedPath(points, 18),
 		start,
 		end,
-		labelPoint: polylineMidpoint(points),
+		midPoint,
+		labelPoint: midPoint,
+		endAngleDeg,
+		polyline: points,
+	};
+}
+
+/**
+ * Estimates rendered pixel dimensions for a monospace floating pipe label pill.
+ */
+export function estimatePipeLabelSize(label: string): {
+	width: number;
+	height: number;
+} {
+	return {
+		width: Math.max(54, Math.ceil(label.length * 6.0 + 18)),
+		height: 18,
+	};
+}
+
+function makeCenteredRect(
+	pt: IsoPoint,
+	width: number,
+	height: number,
+): AxonRect {
+	return {
+		x: round1(pt.x - width / 2),
+		y: round1(pt.y - height / 2),
+		width,
+		height,
+	};
+}
+
+/**
+ * Resolves collision-free label placements for all labeled pipes against every
+ * visible node prism, badge, subtitle, and previously placed pipe label.
+ */
+export function resolvePipeLabelPlacements(
+	pipes: AxonPipe[],
+	routes: Map<string, PipeRouteGeometry>,
+	obstaclePrisms: PrismGeometry[],
+): Map<string, PipeLabelPlacement> {
+	const placements = new Map<string, PipeLabelPlacement>();
+	const obstacleRects = obstaclePrisms.flatMap((prism) =>
+		computeNodeObstacleRects(prism, 6),
+	);
+	const placedRects: AxonRect[] = [];
+
+	const candidateTs = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.2, 0.8];
+	const flowOffsets = [-12, 12, 0, -24, 24, -36, 36, -50, 50, -68, 68];
+	const redirectOffsets = [10, 0, 22, -14, 34, -26, 48, -40, 64, -56];
+
+	const scoreRect = (
+		rect: AxonRect,
+		tBias: number,
+		offsetBias: number,
+	): { score: number; hasCollision: boolean } => {
+		let penalty = 0;
+		let hasCollision = false;
+
+		for (const obs of obstacleRects) {
+			const area = rectIntersectionArea(rect, obs);
+			if (area > 0) {
+				hasCollision = true;
+				penalty += 10000 + area * 12;
+			}
+		}
+
+		const paddedForLabels = inflateRect(rect, 3);
+		for (const placed of placedRects) {
+			const area = rectIntersectionArea(paddedForLabels, placed);
+			if (area > 0) {
+				hasCollision = true;
+				penalty += 8000 + area * 12;
+			}
+		}
+
+		return {
+			score: penalty + tBias + offsetBias,
+			hasCollision,
+		};
+	};
+
+	for (const pipe of pipes) {
+		if (!pipe.label) continue;
+		const route = routes.get(pipe.id);
+		if (!route) continue;
+
+		const { width, height } = estimatePipeLabelSize(pipe.label);
+		const offsets =
+			pipe.kind === "redirect" ? redirectOffsets : flowOffsets;
+
+		let bestPoint = route.labelPoint;
+		let bestRect = makeCenteredRect(bestPoint, width, height);
+		let bestScore = Number.POSITIVE_INFINITY;
+		let bestHasCollision = true;
+
+		for (const t of candidateTs) {
+			const sample = samplePipeRoute(route, t);
+			for (const offset of offsets) {
+				const pt: IsoPoint = {
+					x: round1(sample.point.x + sample.normal.x * offset),
+					y: round1(sample.point.y + sample.normal.y * offset),
+				};
+				const rect = makeCenteredRect(pt, width, height);
+				const { score, hasCollision } = scoreRect(
+					rect,
+					Math.abs(t - 0.5) * 42,
+					Math.abs(offset) * 0.45,
+				);
+				if (score < bestScore) {
+					bestScore = score;
+					bestPoint = pt;
+					bestRect = rect;
+					bestHasCollision = hasCollision;
+				}
+			}
+		}
+
+		// Fallback radial search around path midpoint for extremely dense topologies
+		if (bestHasCollision) {
+			const anchor = samplePipeRoute(route, 0.5).point;
+			const radii = [44, 68, 94, 124, 156];
+			for (const radius of radii) {
+				for (let step = 0; step < 16; step += 1) {
+					const angle = (step / 16) * Math.PI * 2;
+					const pt: IsoPoint = {
+						x: round1(anchor.x + Math.cos(angle) * radius),
+						y: round1(anchor.y + Math.sin(angle) * radius),
+					};
+					const rect = makeCenteredRect(pt, width, height);
+					const { score, hasCollision } = scoreRect(rect, 0, radius * 0.6);
+					if (score < bestScore) {
+						bestScore = score;
+						bestPoint = pt;
+						bestRect = rect;
+						bestHasCollision = hasCollision;
+					}
+				}
+				if (!bestHasCollision) break;
+			}
+		}
+
+		placedRects.push(bestRect);
+		placements.set(pipe.id, {
+			point: bestPoint,
+			rect: bestRect,
+			width,
+			height,
+		});
+	}
+
+	return placements;
+}
+
+/**
+ * Expands an auto-computed SVG viewBox to cleanly encompass extra bounding boxes
+ * (such as elevated redirect arcs or resolved pipe labels) without clipping.
+ */
+export function expandViewBoxForRects(
+	viewBox: AxonViewBoxObject,
+	rects: AxonRect[],
+	margin = 24,
+): AxonViewBoxObject {
+	if (rects.length === 0) return viewBox;
+	let minX = viewBox.x;
+	let minY = viewBox.y;
+	let maxX = viewBox.x + viewBox.width;
+	let maxY = viewBox.y + viewBox.height;
+
+	for (const r of rects) {
+		minX = Math.min(minX, Math.floor(r.x - margin));
+		minY = Math.min(minY, Math.floor(r.y - margin));
+		maxX = Math.max(maxX, Math.ceil(r.x + r.width + margin));
+		maxY = Math.max(maxY, Math.ceil(r.y + r.height + margin));
+	}
+
+	return {
+		x: minX,
+		y: minY,
+		width: Math.max(viewBox.width, maxX - minX),
+		height: Math.max(viewBox.height, maxY - minY),
 	};
 }
 
@@ -372,8 +938,8 @@ export function computeAutoViewBox(
 			: w;
 		const halfW = Math.max(w + 10, badgeHalfW, subtitleHalfW);
 
-		const topReach = d + (node.badge ? 34 : 14);
-		const bottomReach = d + h + (node.subtitle ? 32 : 16);
+		const topReach = d + (node.badge ? 36 : 14);
+		const bottomReach = d + h + (node.subtitle ? 34 : 16);
 
 		minX = Math.min(minX, center.x - halfW);
 		maxX = Math.max(maxX, center.x + halfW);

@@ -1,18 +1,25 @@
 import { describe, expect, it } from "vitest";
 import {
+	AXON_EXAMPLES,
 	ISO_U_DX,
 	ISO_U_DY,
 	ISO_V_DX,
 	ISO_V_DY,
 	computeAutoViewBox,
+	computeNodeObstacleRects,
 	computePipeRoute,
 	computePrismGeometry,
+	headlessMigrationSpec,
 	isoPipePoints,
 	isoRoundedPath,
 	projectIso,
+	rectsIntersect,
+	resolvePipeLabelPlacements,
 	resolveViewBox,
 	sortNodesIsometric,
 	type AxonNode,
+	type PipeRouteGeometry,
+	type PrismGeometry,
 } from "../src/index.js";
 
 describe("isometric projection & geometry", () => {
@@ -121,5 +128,98 @@ describe("isometric projection & geometry", () => {
 			width: 1200,
 			height: 680,
 		});
+	});
+
+	it("anchors redirect arcs to outer cube rim shoulders (never top-face center)", () => {
+		const prisms = new Map<string, PrismGeometry>();
+		for (const node of headlessMigrationSpec.nodes) {
+			prisms.set(node.id, computePrismGeometry(node));
+		}
+		const allPrisms = [...prisms.values()];
+
+		const redirects = headlessMigrationSpec.pipes.filter(
+			(p) => p.kind === "redirect",
+		);
+		expect(redirects.length).toBeGreaterThan(0);
+
+		for (const pipe of redirects) {
+			const from = prisms.get(pipe.from)!;
+			const to = prisms.get(pipe.to)!;
+			const route = computePipeRoute(pipe, from, to, allPrisms);
+
+			// Endpoints must sit on the outer rim, never near center title
+			expect(Math.abs(route.start.x - from.center.x)).toBeGreaterThanOrEqual(
+				from.w * 0.5,
+			);
+			expect(Math.abs(route.end.x - to.center.x)).toBeGreaterThanOrEqual(
+				to.w * 0.5,
+			);
+			expect(Number.isFinite(route.endAngleDeg)).toBe(true);
+		}
+	});
+
+	it("places all pipe labels with zero intersection against any node prism, badge, subtitle, or sibling label", () => {
+		for (const example of AXON_EXAMPLES) {
+			const spec = example.spec;
+			const prismMap = new Map<string, PrismGeometry>();
+			for (const node of spec.nodes) {
+				prismMap.set(node.id, computePrismGeometry(node));
+			}
+
+			for (const stage of spec.stages) {
+				const visibleIds = new Set<string>([
+					...stage.activeNodes,
+					...(stage.standbyNodes ?? []),
+					...(stage.dangerNodes ?? []),
+				]);
+				const visiblePrisms = spec.nodes
+					.filter((n) => visibleIds.has(n.id))
+					.map((n) => prismMap.get(n.id)!);
+
+				const activePipes = spec.pipes.filter((p) =>
+					stage.activePipes.includes(p.id),
+				);
+				const routes = new Map<string, PipeRouteGeometry>();
+				for (const pipe of activePipes) {
+					routes.set(
+						pipe.id,
+						computePipeRoute(
+							pipe,
+							prismMap.get(pipe.from)!,
+							prismMap.get(pipe.to)!,
+							visiblePrisms,
+						),
+					);
+				}
+
+				const placements = resolvePipeLabelPlacements(
+					activePipes,
+					routes,
+					visiblePrisms,
+				);
+				const obstacleRects = visiblePrisms.flatMap((p) =>
+					computeNodeObstacleRects(p, 2),
+				);
+				const placedList = [...placements.entries()];
+
+				for (const [pipeId, placement] of placedList) {
+					for (const obs of obstacleRects) {
+						expect(
+							rectsIntersect(placement.rect, obs),
+							`${example.id} stage "${stage.id}" pipe "${pipeId}" label overlaps a node prism/badge/subtitle`,
+						).toBe(false);
+					}
+				}
+
+				for (let i = 0; i < placedList.length; i += 1) {
+					for (let j = i + 1; j < placedList.length; j += 1) {
+						expect(
+							rectsIntersect(placedList[i][1].rect, placedList[j][1].rect),
+							`${example.id} stage "${stage.id}" pipes "${placedList[i][0]}" & "${placedList[j][0]}" labels overlap`,
+						).toBe(false);
+					}
+				}
+			}
+		}
 	});
 });

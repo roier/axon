@@ -123,7 +123,21 @@ pipes:
     from: shield
     to: origin
     kind: sync
+    transport: udp
+    packetIntervalMs: 2400
+    packetDurationMs: 1000
+    packetCount: 1
     label: Coalesced
+    color: "#146C3E"
+  - id: cache-purge
+    from: origin
+    to: edge-pop
+    kind: redirect
+    transport: udp
+    packetIntervalMs: 2600
+    packetDurationMs: 1200
+    packetCount: 2
+    label: Purge Pulse
     color: "#146C3E"
 stages:
   - id: cold-origin
@@ -168,6 +182,7 @@ stages:
       - eu-edge
       - ap-edge
       - edge-origin
+      - cache-purge
     callout: Cold cache invalidations can still trigger thundering-herd misses from 300 PoPs simultaneously.
     metrics:
       - label: Global TTFB p95
@@ -196,6 +211,7 @@ stages:
       - ap-edge
       - edge-shield
       - shield-origin
+      - cache-purge
     callout: Origin load drops 96.6% even during flash drops, keeping p95 TTFB locked under 28ms worldwide.
     metrics:
       - label: Global TTFB p95

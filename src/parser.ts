@@ -10,6 +10,7 @@ import type {
 	AxonParseResult,
 	AxonPipe,
 	AxonPipeKind,
+	AxonPipeTransport,
 	AxonSpec,
 	AxonStage,
 	AxonStageMetric,
@@ -20,6 +21,12 @@ import type {
 } from "./types.js";
 
 const VALID_PIPE_KINDS = new Set<AxonPipeKind>(["flow", "redirect", "sync"]);
+const VALID_PIPE_TRANSPORTS = new Set<AxonPipeTransport>([
+	"tcp",
+	"udp",
+	"stream",
+	"packet",
+]);
 const VALID_METRIC_TONES = new Set<AxonMetricTone>(["good", "warn", "neutral"]);
 const VALID_THEME_TOKEN_KEYS = new Set<string>(THEME_TOKEN_KEYS);
 
@@ -100,6 +107,7 @@ function validateAnimation(value: unknown): {
 		"dropStaggerMs",
 		"dropDistancePx",
 		"pipeFlowSpeedSec",
+		"connectDurationMs",
 	] as const;
 	for (const key of nonNegNums) {
 		const rawVal = value[key];
@@ -411,6 +419,57 @@ function validatePipes(
 				};
 			}
 		}
+		let transport: AxonPipeTransport | undefined;
+		if (raw.transport !== undefined) {
+			if (
+				typeof raw.transport !== "string" ||
+				!VALID_PIPE_TRANSPORTS.has(raw.transport.trim() as AxonPipeTransport)
+			) {
+				return {
+					error: `Invalid pipe "${id}": "transport" must be "tcp", "udp", "stream", or "packet".`,
+				};
+			}
+			transport = raw.transport.trim() as AxonPipeTransport;
+		}
+		if (raw.packetIntervalMs !== undefined) {
+			if (
+				typeof raw.packetIntervalMs !== "number" ||
+				!Number.isFinite(raw.packetIntervalMs) ||
+				raw.packetIntervalMs <= 0
+			) {
+				return {
+					error: `Invalid pipe "${id}": "packetIntervalMs" must be a positive finite number.`,
+				};
+			}
+		}
+		if (raw.packetDurationMs !== undefined) {
+			if (
+				typeof raw.packetDurationMs !== "number" ||
+				!Number.isFinite(raw.packetDurationMs) ||
+				raw.packetDurationMs <= 0
+			) {
+				return {
+					error: `Invalid pipe "${id}": "packetDurationMs" must be a positive finite number.`,
+				};
+			}
+		}
+		if (raw.packetCount !== undefined) {
+			if (
+				typeof raw.packetCount !== "number" ||
+				!Number.isInteger(raw.packetCount) ||
+				raw.packetCount < 1 ||
+				raw.packetCount > 4
+			) {
+				return {
+					error: `Invalid pipe "${id}": "packetCount" must be an integer between 1 and 4.`,
+				};
+			}
+		}
+		if (raw.packetColor !== undefined && !isNonEmptyString(raw.packetColor)) {
+			return {
+				error: `Invalid pipe "${id}": "packetColor" must be a non-empty CSS color string.`,
+			};
+		}
 		if (raw.animated !== undefined && typeof raw.animated !== "boolean") {
 			return {
 				error: `Invalid pipe "${id}": "animated" must be a boolean.`,
@@ -424,6 +483,13 @@ function validatePipes(
 			to: raw.to.trim(),
 			label: isNonEmptyString(raw.label) ? raw.label.trim() : undefined,
 			kind: (raw.kind as AxonPipeKind | undefined) ?? "flow",
+			transport,
+			packetIntervalMs: raw.packetIntervalMs,
+			packetDurationMs: raw.packetDurationMs,
+			packetCount: raw.packetCount,
+			packetColor: isNonEmptyString(raw.packetColor)
+				? raw.packetColor.trim()
+				: undefined,
 			animated: raw.animated ?? true,
 			color: isNonEmptyString(raw.color) ? raw.color.trim() : undefined,
 		});
