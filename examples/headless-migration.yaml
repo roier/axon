@@ -1,0 +1,240 @@
+title: Headless Commerce Migration
+subtitle: Strangler-fig transition from legacy monolith to 100/100 Edge SSR
+nodes:
+  - id: visitors
+    title: Global Shoppers
+    subtitle: Mobile + Desktop
+    badge: ENTRY
+    palette: cobalt
+    x: 0
+    y: 0
+    details: Incoming storefront sessions from organic search, paid campaigns, and direct links across North America, Latin America, and Europe.
+    metrics:
+      Traffic: 420k req/day
+      Mobile Share: 78%
+  - id: dns
+    title: Edge DNS
+    subtitle: Anycast Routing
+    badge: L7 DNS
+    palette: amber
+    x: 1.15
+    y: 0
+    details: Authoritative anycast DNS zone steering hostnames without client-side redirect flicker or downtime during cutover.
+    metrics:
+      Resolution: 9ms
+      TTL: 60s
+  - id: edge
+    title: Edge Proxy
+    subtitle: Smart Path Router
+    badge: EDGE POP
+    palette: vermilion
+    x: 2.3
+    y: -0.95
+    width: 80
+    height: 32
+    details: Programmable edge worker splitting traffic by route and percentage, caching HTML fragments, and normalizing geo headers.
+    metrics:
+      PoPs: 310+ cities
+      Overhead: < 3ms
+  - id: monolith
+    title: Legacy Monolith
+    subtitle: Liquid Theme + Apps
+    badge: LEGACY
+    palette: ink
+    x: 2.3
+    y: 1.05
+    width: 82
+    height: 30
+    details: Coupled storefront rendering 28 third-party scripts synchronously with 4.8s mobile LCP and blocking modal redirects.
+    metrics:
+      Mobile LCP: 4.8s
+      Lighthouse: 41 / 100
+  - id: headless
+    title: Headless SSR
+    subtitle: Streaming React Edge
+    badge: 100/100 SSR
+    palette: plum
+    x: 3.5
+    y: -0.95
+    width: 82
+    height: 34
+    details: Purged CSS, zero-bloat streaming SSR with inlined critical styles, local WOFF2 fonts, and instant optimistic cart hydration.
+    metrics:
+      Mobile LCP: 0.9s
+      Lighthouse: 100 / 100
+  - id: commerce-api
+    title: Commerce Core
+    subtitle: Storefront GraphQL
+    badge: SOURCE OF TRUTH
+    palette: emerald
+    x: 4.6
+    y: 0.05
+    width: 82
+    height: 32
+    details: Unified catalog, real-time inventory, tax calculation, and PCI checkout APIs shared across both legacy and headless frontends.
+    metrics:
+      Availability: 99.99%
+      API p95: 84ms
+pipes:
+  - id: vis-dns
+    from: visitors
+    to: dns
+    label: HTTPS
+    kind: flow
+  - id: dns-monolith
+    from: dns
+    to: monolith
+    label: 100% Legacy
+    kind: flow
+    color: "#C8281D"
+  - id: legacy-hop
+    from: monolith
+    to: dns
+    label: 302 Geo Hop
+    kind: redirect
+    color: "#C8281D"
+  - id: dns-edge
+    from: dns
+    to: edge
+    label: Anycast
+    kind: flow
+    color: "#FE5226"
+  - id: edge-monolith
+    from: edge
+    to: monolith
+    label: Fallback
+    kind: flow
+    color: "#B45309"
+  - id: edge-headless
+    from: edge
+    to: headless
+    label: SSR Stream
+    kind: flow
+    color: "#6F2C8C"
+  - id: monolith-api
+    from: monolith
+    to: commerce-api
+    label: Coupled Read
+    kind: sync
+  - id: headless-api
+    from: headless
+    to: commerce-api
+    label: GraphQL
+    kind: sync
+    color: "#146C3E"
+  - id: cutover-redirect
+    from: monolith
+    to: edge
+    label: 301 Cutover
+    kind: redirect
+    color: "#B45309"
+stages:
+  - id: legacy
+    label: 01 Legacy
+    headline: Coupled monolith suffers from script bloat and redirect loops
+    summary: Every storefront request lands directly on the legacy monolith, triggering blocking third-party widgets and extra 302 geo hops before first paint.
+    activeNodes:
+      - visitors
+      - dns
+      - commerce-api
+    dangerNodes:
+      - monolith
+    activePipes:
+      - vis-dns
+      - dns-monolith
+      - legacy-hop
+      - monolith-api
+    callout: High bounce rate on mobile paid traffic caused by 4.8s LCP and uncached theme rendering.
+    metrics:
+      - label: Mobile LCP
+        value: 4.8s
+        tone: warn
+      - label: Lighthouse
+        value: 41 / 100
+        tone: warn
+      - label: Redirect Hops
+        value: 2 hops
+        tone: warn
+  - id: edge-proxy
+    label: 02 Edge Proxy
+    headline: Introduce an edge proxy ahead of the monolith with zero downtime
+    summary: DNS flips cleanly to the Edge Proxy while 100% of production checkout traffic still falls back safely to the legacy stack.
+    activeNodes:
+      - visitors
+      - dns
+      - edge
+      - monolith
+      - commerce-api
+    standbyNodes:
+      - headless
+    activePipes:
+      - vis-dns
+      - dns-edge
+      - edge-monolith
+      - monolith-api
+    callout: Headless SSR deploys in parallel on a dark route for live smoke testing against real catalog data.
+    metrics:
+      - label: Cutover Risk
+        value: Zero downtime
+        tone: good
+      - label: Shadow Traffic
+        value: 10% canary
+        tone: neutral
+      - label: Rollback Time
+        value: < 5s
+        tone: good
+  - id: strangler-cutover
+    label: 03 Cutover
+    headline: Shift product and collection routes progressively to Headless SSR
+    summary: High-intent landing pages stream from Headless SSR at the edge while legacy routes enter standby and old URLs 301-consolidate cleanly.
+    activeNodes:
+      - visitors
+      - dns
+      - edge
+      - headless
+      - commerce-api
+    standbyNodes:
+      - monolith
+    activePipes:
+      - vis-dns
+      - dns-edge
+      - edge-headless
+      - headless-api
+      - cutover-redirect
+    callout: Instant 301 consolidation preserves SEO equity while cutting mobile TBT to 0ms.
+    metrics:
+      - label: Edge Traffic
+        value: 85% migrated
+        tone: good
+      - label: Mobile LCP
+        value: 1.1s
+        tone: good
+      - label: Total Blocking Time
+        value: 0ms
+        tone: good
+  - id: headless-ssr
+    label: 04 Headless 100
+    headline: Unified Headless SSR reaches 100/100 Lighthouse globally
+    summary: Legacy theme infrastructure is retired completely. All shoppers hit sub-second streaming SSR backed by a single Storefront GraphQL core.
+    activeNodes:
+      - visitors
+      - dns
+      - edge
+      - headless
+      - commerce-api
+    activePipes:
+      - vis-dns
+      - dns-edge
+      - edge-headless
+      - headless-api
+    callout: Full migration complete — zero legacy apps, 0 CLS, and 100/100 Performance on Desktop and Mobile.
+    metrics:
+      - label: Mobile LCP
+        value: 0.9s
+        tone: good
+      - label: Lighthouse
+        value: 100 / 100
+        tone: good
+      - label: Monthly Ops Savings
+        value: -62%
+        tone: good

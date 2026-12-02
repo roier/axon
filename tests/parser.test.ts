@@ -1,0 +1,216 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+	EDGE_CACHING_YAML,
+	EVENT_CHECKOUT_JSON,
+	HEADLESS_MIGRATION_YAML,
+	parseAxonSpec,
+} from "../src/index.js";
+
+const examplesDir = resolve(import.meta.dirname, "../examples");
+
+describe("parseAxonSpec", () => {
+	it("parses built-in YAML examples and matches disk files byte-for-byte", () => {
+		const migrationDisk = readFileSync(
+			resolve(examplesDir, "headless-migration.yaml"),
+			"utf8",
+		);
+		const cachingDisk = readFileSync(
+			resolve(examplesDir, "edge-caching.yaml"),
+			"utf8",
+		);
+
+		expect(migrationDisk).toBe(HEADLESS_MIGRATION_YAML);
+		expect(cachingDisk).toBe(EDGE_CACHING_YAML);
+
+		const migration = parseAxonSpec(migrationDisk);
+		expect(migration.error).toBeUndefined();
+		expect(migration.spec?.title).toBe("Headless Commerce Migration");
+		expect(migration.spec?.nodes).toHaveLength(6);
+		expect(migration.spec?.stages).toHaveLength(4);
+
+		const caching = parseAxonSpec(cachingDisk);
+		expect(caching.error).toBeUndefined();
+		expect(caching.spec?.title).toBe("Multi-Region Edge Caching");
+		expect(caching.spec?.stages).toHaveLength(3);
+	});
+
+	it("parses built-in JSON example and matches disk file byte-for-byte", () => {
+		const checkoutDisk = readFileSync(
+			resolve(examplesDir, "event-checkout.json"),
+			"utf8",
+		);
+		expect(checkoutDisk).toBe(EVENT_CHECKOUT_JSON);
+
+		const checkout = parseAxonSpec(checkoutDisk);
+		expect(checkout.error).toBeUndefined();
+		expect(checkout.spec?.title).toBe("Event-Driven Checkout Pipeline");
+		expect(checkout.spec?.nodes).toHaveLength(6);
+		expect(checkout.spec?.pipes).toHaveLength(8);
+		expect(checkout.spec?.stages).toHaveLength(3);
+	});
+
+	it("supports custom palettes and preset overrides", () => {
+		const yamlSpec = `
+title: Custom Palette Test
+palettes:
+  vermilion:
+    top: "#FF4411"
+  ocean:
+    top: "#E0F7FA"
+    left: "#80DEEA"
+    right: "#006064"
+    titleColor: "#004D40"
+    tagBg: "#004D40"
+    tagText: "#FFF9D9"
+nodes:
+  - id: a
+    title: Ingress
+    palette: ocean
+    x: 0
+    y: 0
+  - id: b
+    title: Worker
+    palette: vermilion
+    x: 1
+    y: 0
+pipes:
+  - id: p1
+    from: a
+    to: b
+stages:
+  - id: s1
+    label: Live
+    headline: Live Traffic
+    summary: Routing through custom ocean node.
+    activeNodes: [a, b]
+    activePipes: [p1]
+`;
+		const result = parseAxonSpec(yamlSpec);
+		expect(result.error).toBeUndefined();
+		expect(result.spec?.palettes?.ocean?.right).toBe("#006064");
+		expect(result.spec?.palettes?.vermilion?.top).toBe("#FF4411");
+	});
+
+	it("returns clear validation errors for malformed input and bad references", () => {
+		expect(parseAxonSpec("   ").error).toMatch(/empty/i);
+		expect(parseAxonSpec("{ invalid json").error).toMatch(/JSON parse error/i);
+		expect(parseAxonSpec("title: [\nunclosed").error).toMatch(
+			/YAML parse error/i,
+		);
+
+		// Missing title
+		expect(
+			parseAxonSpec(
+				JSON.stringify({ nodes: [], pipes: [], stages: [] }),
+			).error,
+		).toMatch(/title/i);
+
+		// Duplicate node ID
+		const dupNode = parseAxonSpec(`
+title: Dup Test
+nodes:
+  - id: n1
+    title: One
+    palette: cobalt
+    x: 0
+    y: 0
+  - id: n1
+    title: Two
+    palette: emerald
+    x: 1
+    y: 0
+stages:
+  - id: s1
+    label: Step 1
+    headline: Test
+    summary: Test
+    activeNodes: [n1]
+    activePipes: []
+`);
+		expect(dupNode.error).toMatch(/Duplicate node id "n1"/i);
+
+		// Unknown palette
+		const badPalette = parseAxonSpec(`
+title: Bad Palette
+nodes:
+  - id: n1
+    title: One
+    palette: neon-laser
+    x: 0
+    y: 0
+stages:
+  - id: s1
+    label: Step 1
+    headline: Test
+    summary: Test
+    activeNodes: [n1]
+    activePipes: []
+`);
+		expect(badPalette.error).toMatch(/unknown palette "neon-laser"/i);
+
+		// Pipe referencing unknown node
+		const badPipe = parseAxonSpec(`
+title: Bad Pipe
+nodes:
+  - id: n1
+    title: One
+    palette: cobalt
+    x: 0
+    y: 0
+pipes:
+  - id: p1
+    from: n1
+    to: ghost
+stages:
+  - id: s1
+    label: Step 1
+    headline: Test
+    summary: Test
+    activeNodes: [n1]
+    activePipes: [p1]
+`);
+		expect(badPipe.error).toMatch(/unknown node "ghost"/i);
+
+		// Stage referencing unknown pipe
+		const badStagePipe = parseAxonSpec(`
+title: Bad Stage Pipe
+nodes:
+  - id: n1
+    title: One
+    palette: cobalt
+    x: 0
+    y: 0
+pipes: []
+stages:
+  - id: s1
+    label: Step 1
+    headline: Test
+    summary: Test
+    activeNodes: [n1]
+    activePipes: [missing-pipe]
+`);
+		expect(badStagePipe.error).toMatch(/unknown pipe "missing-pipe"/i);
+
+		// Invalid viewBox
+		const badViewBox = parseAxonSpec(`
+title: Bad ViewBox
+viewBox: "0 0 -100 500"
+nodes:
+  - id: n1
+    title: One
+    palette: cobalt
+    x: 0
+    y: 0
+stages:
+  - id: s1
+    label: Step 1
+    headline: Test
+    summary: Test
+    activeNodes: [n1]
+    activePipes: []
+`);
+		expect(badViewBox.error).toMatch(/viewBox/i);
+	});
+});

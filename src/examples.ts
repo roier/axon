@@ -1,0 +1,723 @@
+import { parseAxonSpec } from "./parser.js";
+import type { AxonSpec } from "./types.js";
+
+export const HEADLESS_MIGRATION_YAML = `title: Headless Commerce Migration
+subtitle: Strangler-fig transition from legacy monolith to 100/100 Edge SSR
+nodes:
+  - id: visitors
+    title: Global Shoppers
+    subtitle: Mobile + Desktop
+    badge: ENTRY
+    palette: cobalt
+    x: 0
+    y: 0
+    details: Incoming storefront sessions from organic search, paid campaigns, and direct links across North America, Latin America, and Europe.
+    metrics:
+      Traffic: 420k req/day
+      Mobile Share: 78%
+  - id: dns
+    title: Edge DNS
+    subtitle: Anycast Routing
+    badge: L7 DNS
+    palette: amber
+    x: 1.15
+    y: 0
+    details: Authoritative anycast DNS zone steering hostnames without client-side redirect flicker or downtime during cutover.
+    metrics:
+      Resolution: 9ms
+      TTL: 60s
+  - id: edge
+    title: Edge Proxy
+    subtitle: Smart Path Router
+    badge: EDGE POP
+    palette: vermilion
+    x: 2.3
+    y: -0.95
+    width: 80
+    height: 32
+    details: Programmable edge worker splitting traffic by route and percentage, caching HTML fragments, and normalizing geo headers.
+    metrics:
+      PoPs: 310+ cities
+      Overhead: < 3ms
+  - id: monolith
+    title: Legacy Monolith
+    subtitle: Liquid Theme + Apps
+    badge: LEGACY
+    palette: ink
+    x: 2.3
+    y: 1.05
+    width: 82
+    height: 30
+    details: Coupled storefront rendering 28 third-party scripts synchronously with 4.8s mobile LCP and blocking modal redirects.
+    metrics:
+      Mobile LCP: 4.8s
+      Lighthouse: 41 / 100
+  - id: headless
+    title: Headless SSR
+    subtitle: Streaming React Edge
+    badge: 100/100 SSR
+    palette: plum
+    x: 3.5
+    y: -0.95
+    width: 82
+    height: 34
+    details: Purged CSS, zero-bloat streaming SSR with inlined critical styles, local WOFF2 fonts, and instant optimistic cart hydration.
+    metrics:
+      Mobile LCP: 0.9s
+      Lighthouse: 100 / 100
+  - id: commerce-api
+    title: Commerce Core
+    subtitle: Storefront GraphQL
+    badge: SOURCE OF TRUTH
+    palette: emerald
+    x: 4.6
+    y: 0.05
+    width: 82
+    height: 32
+    details: Unified catalog, real-time inventory, tax calculation, and PCI checkout APIs shared across both legacy and headless frontends.
+    metrics:
+      Availability: 99.99%
+      API p95: 84ms
+pipes:
+  - id: vis-dns
+    from: visitors
+    to: dns
+    label: HTTPS
+    kind: flow
+  - id: dns-monolith
+    from: dns
+    to: monolith
+    label: 100% Legacy
+    kind: flow
+    color: "#C8281D"
+  - id: legacy-hop
+    from: monolith
+    to: dns
+    label: 302 Geo Hop
+    kind: redirect
+    color: "#C8281D"
+  - id: dns-edge
+    from: dns
+    to: edge
+    label: Anycast
+    kind: flow
+    color: "#FE5226"
+  - id: edge-monolith
+    from: edge
+    to: monolith
+    label: Fallback
+    kind: flow
+    color: "#B45309"
+  - id: edge-headless
+    from: edge
+    to: headless
+    label: SSR Stream
+    kind: flow
+    color: "#6F2C8C"
+  - id: monolith-api
+    from: monolith
+    to: commerce-api
+    label: Coupled Read
+    kind: sync
+  - id: headless-api
+    from: headless
+    to: commerce-api
+    label: GraphQL
+    kind: sync
+    color: "#146C3E"
+  - id: cutover-redirect
+    from: monolith
+    to: edge
+    label: 301 Cutover
+    kind: redirect
+    color: "#B45309"
+stages:
+  - id: legacy
+    label: 01 Legacy
+    headline: Coupled monolith suffers from script bloat and redirect loops
+    summary: Every storefront request lands directly on the legacy monolith, triggering blocking third-party widgets and extra 302 geo hops before first paint.
+    activeNodes:
+      - visitors
+      - dns
+      - commerce-api
+    dangerNodes:
+      - monolith
+    activePipes:
+      - vis-dns
+      - dns-monolith
+      - legacy-hop
+      - monolith-api
+    callout: High bounce rate on mobile paid traffic caused by 4.8s LCP and uncached theme rendering.
+    metrics:
+      - label: Mobile LCP
+        value: 4.8s
+        tone: warn
+      - label: Lighthouse
+        value: 41 / 100
+        tone: warn
+      - label: Redirect Hops
+        value: 2 hops
+        tone: warn
+  - id: edge-proxy
+    label: 02 Edge Proxy
+    headline: Introduce an edge proxy ahead of the monolith with zero downtime
+    summary: DNS flips cleanly to the Edge Proxy while 100% of production checkout traffic still falls back safely to the legacy stack.
+    activeNodes:
+      - visitors
+      - dns
+      - edge
+      - monolith
+      - commerce-api
+    standbyNodes:
+      - headless
+    activePipes:
+      - vis-dns
+      - dns-edge
+      - edge-monolith
+      - monolith-api
+    callout: Headless SSR deploys in parallel on a dark route for live smoke testing against real catalog data.
+    metrics:
+      - label: Cutover Risk
+        value: Zero downtime
+        tone: good
+      - label: Shadow Traffic
+        value: 10% canary
+        tone: neutral
+      - label: Rollback Time
+        value: < 5s
+        tone: good
+  - id: strangler-cutover
+    label: 03 Cutover
+    headline: Shift product and collection routes progressively to Headless SSR
+    summary: High-intent landing pages stream from Headless SSR at the edge while legacy routes enter standby and old URLs 301-consolidate cleanly.
+    activeNodes:
+      - visitors
+      - dns
+      - edge
+      - headless
+      - commerce-api
+    standbyNodes:
+      - monolith
+    activePipes:
+      - vis-dns
+      - dns-edge
+      - edge-headless
+      - headless-api
+      - cutover-redirect
+    callout: Instant 301 consolidation preserves SEO equity while cutting mobile TBT to 0ms.
+    metrics:
+      - label: Edge Traffic
+        value: 85% migrated
+        tone: good
+      - label: Mobile LCP
+        value: 1.1s
+        tone: good
+      - label: Total Blocking Time
+        value: 0ms
+        tone: good
+  - id: headless-ssr
+    label: 04 Headless 100
+    headline: Unified Headless SSR reaches 100/100 Lighthouse globally
+    summary: Legacy theme infrastructure is retired completely. All shoppers hit sub-second streaming SSR backed by a single Storefront GraphQL core.
+    activeNodes:
+      - visitors
+      - dns
+      - edge
+      - headless
+      - commerce-api
+    activePipes:
+      - vis-dns
+      - dns-edge
+      - edge-headless
+      - headless-api
+    callout: Full migration complete — zero legacy apps, 0 CLS, and 100/100 Performance on Desktop and Mobile.
+    metrics:
+      - label: Mobile LCP
+        value: 0.9s
+        tone: good
+      - label: Lighthouse
+        value: 100 / 100
+        tone: good
+      - label: Monthly Ops Savings
+        value: -62%
+        tone: good
+`;
+
+export const EDGE_CACHING_YAML = `title: Multi-Region Edge Caching
+subtitle: Absorbing global read spikes with regional PoPs and origin shield
+nodes:
+  - id: users-na
+    title: Americas
+    subtitle: NYC · CDMX · GRU
+    badge: CLIENT
+    palette: cobalt
+    x: 0
+    y: -0.95
+    details: Shoppers across North and Latin America connecting over HTTP/3 QUIC.
+    metrics:
+      RTT to Edge: 14ms
+      Share: 48%
+  - id: users-eu
+    title: Europe
+    subtitle: LHR · FRA · MAD
+    badge: CLIENT
+    palette: cobalt
+    x: 0
+    y: 0.15
+    details: European sessions subject to strict regional latency budgets and GDPR edge headers.
+    metrics:
+      RTT to Edge: 12ms
+      Share: 34%
+  - id: users-ap
+    title: Asia-Pacific
+    subtitle: NRT · SIN · SYD
+    badge: CLIENT
+    palette: cobalt
+    x: 0
+    y: 1.25
+    details: APAC traffic previously experiencing 260ms+ trans-Pacific round trips to a single US origin.
+    metrics:
+      RTT to Edge: 18ms
+      Share: 18%
+  - id: edge-pop
+    title: Regional Edge
+    subtitle: 300+ Edge Caches
+    badge: L1 CACHE
+    palette: vermilion
+    x: 1.5
+    y: 0.15
+    width: 82
+    height: 32
+    details: Edge cache nodes serving immutable assets and stale-while-revalidate HTML directly from the nearest metro PoP.
+    metrics:
+      Hit Ratio: 96.4%
+      TTFB p50: 21ms
+  - id: shield
+    title: Origin Shield
+    subtitle: Tiered Coalescing
+    badge: L2 SHIELD
+    palette: plum
+    x: 2.85
+    y: 0.15
+    width: 80
+    height: 30
+    details: Regional mid-tier cache collapsing concurrent cache misses into a single upstream request per cache key.
+    metrics:
+      Collapse Rate: 94%
+      Fill p95: 62ms
+  - id: origin
+    title: Primary Origin
+    subtitle: API + Postgres
+    badge: ORIGIN
+    palette: emerald
+    x: 4.15
+    y: 0.15
+    width: 82
+    height: 34
+    details: Stateful origin cluster handling writes, personalization tokens, and cache-miss fills.
+    metrics:
+      CPU Load: 18%
+      Origin QPS: 140/s
+pipes:
+  - id: na-origin
+    from: users-na
+    to: origin
+    kind: redirect
+    label: Direct 140ms
+    color: "#C8281D"
+  - id: eu-origin
+    from: users-eu
+    to: origin
+    kind: redirect
+    label: Direct 190ms
+    color: "#C8281D"
+  - id: ap-origin
+    from: users-ap
+    to: origin
+    kind: redirect
+    label: Direct 290ms
+    color: "#C8281D"
+  - id: na-edge
+    from: users-na
+    to: edge-pop
+    kind: flow
+    label: 14ms
+  - id: eu-edge
+    from: users-eu
+    to: edge-pop
+    kind: flow
+    label: 12ms
+  - id: ap-edge
+    from: users-ap
+    to: edge-pop
+    kind: flow
+    label: 18ms
+  - id: edge-origin
+    from: edge-pop
+    to: origin
+    kind: flow
+    label: Miss Fill
+    color: "#B45309"
+  - id: edge-shield
+    from: edge-pop
+    to: shield
+    kind: flow
+    label: L2 Lookup
+    color: "#6F2C8C"
+  - id: shield-origin
+    from: shield
+    to: origin
+    kind: sync
+    label: Coalesced
+    color: "#146C3E"
+stages:
+  - id: cold-origin
+    label: 01 Direct Origin
+    headline: Uncached global traffic saturates a single origin cluster
+    summary: Requests from Americas, Europe, and Asia-Pacific travel all the way across oceans to the primary origin, spiking database CPU during launches.
+    activeNodes:
+      - users-na
+      - users-eu
+      - users-ap
+    dangerNodes:
+      - origin
+    activePipes:
+      - na-origin
+      - eu-origin
+      - ap-origin
+    callout: Trans-Pacific round trips push APAC TTFB past 290ms while origin read replicas throttle.
+    metrics:
+      - label: Global TTFB p95
+        value: 310ms
+        tone: warn
+      - label: Cache Hit Rate
+        value: 0%
+        tone: warn
+      - label: Origin QPS
+        value: 4,200/s
+        tone: warn
+  - id: edge-cache
+    label: 02 Edge Cache
+    headline: Regional PoPs serve hot catalog pages within 20ms
+    summary: Adding L1 Edge caching absorbs 88% of repeat reads close to users, dramatically reducing latency across all three regions.
+    activeNodes:
+      - users-na
+      - users-eu
+      - users-ap
+      - edge-pop
+      - origin
+    standbyNodes:
+      - shield
+    activePipes:
+      - na-edge
+      - eu-edge
+      - ap-edge
+      - edge-origin
+    callout: Cold cache invalidations can still trigger thundering-herd misses from 300 PoPs simultaneously.
+    metrics:
+      - label: Global TTFB p95
+        value: 48ms
+        tone: good
+      - label: Cache Hit Rate
+        value: 88%
+        tone: good
+      - label: Origin QPS
+        value: 510/s
+        tone: neutral
+  - id: tiered-shield
+    label: 03 Origin Shield
+    headline: Tiered Origin Shield + SWR eliminates thundering herds
+    summary: Introducing an L2 Origin Shield coalesces concurrent edge misses into a single upstream read while stale-while-revalidate refreshes in the background.
+    activeNodes:
+      - users-na
+      - users-eu
+      - users-ap
+      - edge-pop
+      - shield
+      - origin
+    activePipes:
+      - na-edge
+      - eu-edge
+      - ap-edge
+      - edge-shield
+      - shield-origin
+    callout: Origin load drops 96.6% even during flash drops, keeping p95 TTFB locked under 28ms worldwide.
+    metrics:
+      - label: Global TTFB p95
+        value: 26ms
+        tone: good
+      - label: Cache Hit Rate
+        value: 96.4%
+        tone: good
+      - label: Origin QPS
+        value: 140/s
+        tone: good
+`;
+
+export const EVENT_CHECKOUT_JSON = `{
+  "title": "Event-Driven Checkout Pipeline",
+  "subtitle": "Decoupling payment capture and fulfillment with durable queues",
+  "nodes": [
+    {
+      "id": "storefront",
+      "title": "Storefront UI",
+      "subtitle": "Checkout Session",
+      "badge": "WEB APP",
+      "palette": "cobalt",
+      "x": 0,
+      "y": 0,
+      "details": "Browser checkout submitting idempotency-keyed order payloads with instant optimistic confirmation.",
+      "metrics": {
+        "Submit p95": "140ms",
+        "Idempotency": "UUIDv7"
+      }
+    },
+    {
+      "id": "checkout-api",
+      "title": "Checkout API",
+      "subtitle": "Order Ingress",
+      "badge": "INGRESS",
+      "palette": "ink",
+      "x": 1.25,
+      "y": 0,
+      "width": 78,
+      "height": 30,
+      "details": "Validates cart signatures, reserves stock atomically, and enqueues durable order events without blocking on downstream gateways.",
+      "metrics": {
+        "Availability": "99.99%",
+        "Throughput": "1,800 ord/m"
+      }
+    },
+    {
+      "id": "queue",
+      "title": "Event Queue",
+      "subtitle": "Durable Topic + DLQ",
+      "badge": "BROKER",
+      "palette": "vermilion",
+      "x": 2.5,
+      "y": 0,
+      "width": 82,
+      "height": 32,
+      "details": "Partitioned durable queue absorbing flash-sale traffic bursts with at-least-once delivery and exponential backoff retries.",
+      "metrics": {
+        "Lag": "< 40ms",
+        "Retention": "7 days"
+      }
+    },
+    {
+      "id": "payment",
+      "title": "Payment Worker",
+      "subtitle": "Stripe / Adyen PSP",
+      "badge": "SETTLEMENT",
+      "palette": "amber",
+      "x": 3.75,
+      "y": -0.9,
+      "width": 80,
+      "height": 30,
+      "details": "Authorizes and captures card charges asynchronously with strict idempotency keys and automatic gateway failover.",
+      "metrics": {
+        "Auth Rate": "98.7%",
+        "Retry Policy": "5x exp"
+      }
+    },
+    {
+      "id": "fulfillment",
+      "title": "Fulfillment",
+      "subtitle": "WMS + Carrier Labels",
+      "badge": "WAREHOUSE",
+      "palette": "emerald",
+      "x": 3.75,
+      "y": 0.95,
+      "width": 80,
+      "height": 30,
+      "details": "Dispatches pick-pack instructions, generates shipping labels, and triggers transactional tracking emails.",
+      "metrics": {
+        "SLA": "< 90s dispatch",
+        "Carriers": "DHL · UPS"
+      }
+    },
+    {
+      "id": "dlq",
+      "title": "Dead-Letter Replay",
+      "subtitle": "Automated Recovery",
+      "badge": "RESILIENCE",
+      "palette": "plum",
+      "x": 2.5,
+      "y": 1.3,
+      "width": 80,
+      "height": 26,
+      "details": "Captures poisoned messages or extended PSP outages for one-click audited replay once downstream health recovers.",
+      "metrics": {
+        "Lost Orders": "0",
+        "Alerting": "PagerDuty"
+      }
+    }
+  ],
+  "pipes": [
+    {
+      "id": "sf-api",
+      "from": "storefront",
+      "to": "checkout-api",
+      "label": "POST /orders",
+      "kind": "flow"
+    },
+    {
+      "id": "api-payment-sync",
+      "from": "checkout-api",
+      "to": "payment",
+      "label": "Blocking RPC",
+      "kind": "redirect",
+      "color": "#C8281D"
+    },
+    {
+      "id": "payment-fulfillment-sync",
+      "from": "payment",
+      "to": "fulfillment",
+      "label": "Coupled Call",
+      "kind": "sync",
+      "color": "#C8281D"
+    },
+    {
+      "id": "api-queue",
+      "from": "checkout-api",
+      "to": "queue",
+      "label": "OrderCreated",
+      "kind": "flow",
+      "color": "#FE5226"
+    },
+    {
+      "id": "queue-payment",
+      "from": "queue",
+      "to": "payment",
+      "label": "Charge Cmd",
+      "kind": "flow",
+      "color": "#C49123"
+    },
+    {
+      "id": "queue-fulfillment",
+      "from": "queue",
+      "to": "fulfillment",
+      "label": "Dispatch Evt",
+      "kind": "flow",
+      "color": "#146C3E"
+    },
+    {
+      "id": "payment-fulfillment-evt",
+      "from": "payment",
+      "to": "fulfillment",
+      "label": "Paid Event",
+      "kind": "sync",
+      "color": "#146C3E"
+    },
+    {
+      "id": "queue-dlq",
+      "from": "queue",
+      "to": "dlq",
+      "label": "Retry / DLQ",
+      "kind": "redirect",
+      "color": "#6F2C8C"
+    }
+  ],
+  "stages": [
+    {
+      "id": "synchronous",
+      "label": "01 Sync Lockstep",
+      "headline": "Synchronous checkout chains fail when any downstream API slows down",
+      "summary": "The storefront holds an open HTTP connection while Checkout API waits sequentially on Payment PSP and Warehouse APIs, timing out under load.",
+      "activeNodes": ["storefront", "checkout-api", "fulfillment"],
+      "dangerNodes": ["payment"],
+      "activePipes": ["sf-api", "api-payment-sync", "payment-fulfillment-sync"],
+      "callout": "A 4-second payment gateway hiccup cascades directly into HTTP 504 timeouts and duplicate customer charges.",
+      "metrics": [
+        { "label": "Checkout p95", "value": "3.4s", "tone": "warn" },
+        { "label": "Drop Error Rate", "value": "4.2%", "tone": "warn" },
+        { "label": "Retry Safety", "value": "Manual", "tone": "warn" }
+      ]
+    },
+    {
+      "id": "queued",
+      "label": "02 Queue Buffer",
+      "headline": "Durable event queue decouples order acceptance from settlement",
+      "summary": "Checkout API persists an idempotent OrderCreated event into the queue and returns HTTP 202 in under 150ms while workers drain bursts smoothly.",
+      "activeNodes": ["storefront", "checkout-api", "queue", "payment", "fulfillment"],
+      "standbyNodes": ["dlq"],
+      "activePipes": ["sf-api", "api-queue", "queue-payment", "payment-fulfillment-evt"],
+      "callout": "Traffic spikes 10x during product drops are buffered cleanly without shedding a single checkout request.",
+      "metrics": [
+        { "label": "Checkout p95", "value": "140ms", "tone": "good" },
+        { "label": "Burst Absorption", "value": "10x peak", "tone": "good" },
+        { "label": "Drop Error Rate", "value": "0.1%", "tone": "good" }
+      ]
+    },
+    {
+      "id": "resilient",
+      "label": "03 Resilient Async",
+      "headline": "Dead-letter replay guarantees zero lost orders during PSP outages",
+      "summary": "Independent payment and fulfillment consumers subscribe to the broker while failed events route to the Dead-Letter Replay worker for safe automated recovery.",
+      "activeNodes": ["storefront", "checkout-api", "queue", "payment", "fulfillment", "dlq"],
+      "activePipes": ["sf-api", "api-queue", "queue-payment", "queue-fulfillment", "payment-fulfillment-evt", "queue-dlq"],
+      "callout": "Zero lost orders and audited one-click replay even during full third-party payment gateway brownouts.",
+      "metrics": [
+        { "label": "Checkout p95", "value": "132ms", "tone": "good" },
+        { "label": "Lost Orders", "value": "0", "tone": "good" },
+        { "label": "Recovery SLA", "value": "Automated", "tone": "good" }
+      ]
+    }
+  ]
+}
+`;
+
+function mustParse(raw: string, name: string): AxonSpec {
+	const result = parseAxonSpec(raw);
+	if (!result.spec) {
+		throw new Error(`Built-in example "${name}" failed validation: ${result.error}`);
+	}
+	return result.spec;
+}
+
+export const headlessMigrationSpec: AxonSpec = mustParse(
+	HEADLESS_MIGRATION_YAML,
+	"headless-migration.yaml",
+);
+
+export const edgeCachingSpec: AxonSpec = mustParse(
+	EDGE_CACHING_YAML,
+	"edge-caching.yaml",
+);
+
+export const eventCheckoutSpec: AxonSpec = mustParse(
+	EVENT_CHECKOUT_JSON,
+	"event-checkout.json",
+);
+
+export interface AxonExampleEntry {
+	id: string;
+	title: string;
+	format: "yaml" | "json";
+	source: string;
+	spec: AxonSpec;
+}
+
+export const AXON_EXAMPLES: AxonExampleEntry[] = [
+	{
+		id: "headless-migration",
+		title: headlessMigrationSpec.title,
+		format: "yaml",
+		source: HEADLESS_MIGRATION_YAML,
+		spec: headlessMigrationSpec,
+	},
+	{
+		id: "edge-caching",
+		title: edgeCachingSpec.title,
+		format: "yaml",
+		source: EDGE_CACHING_YAML,
+		spec: edgeCachingSpec,
+	},
+	{
+		id: "event-checkout",
+		title: eventCheckoutSpec.title,
+		format: "json",
+		source: EVENT_CHECKOUT_JSON,
+		spec: eventCheckoutSpec,
+	},
+];

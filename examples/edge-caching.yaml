@@ -1,0 +1,209 @@
+title: Multi-Region Edge Caching
+subtitle: Absorbing global read spikes with regional PoPs and origin shield
+nodes:
+  - id: users-na
+    title: Americas
+    subtitle: NYC · CDMX · GRU
+    badge: CLIENT
+    palette: cobalt
+    x: 0
+    y: -0.95
+    details: Shoppers across North and Latin America connecting over HTTP/3 QUIC.
+    metrics:
+      RTT to Edge: 14ms
+      Share: 48%
+  - id: users-eu
+    title: Europe
+    subtitle: LHR · FRA · MAD
+    badge: CLIENT
+    palette: cobalt
+    x: 0
+    y: 0.15
+    details: European sessions subject to strict regional latency budgets and GDPR edge headers.
+    metrics:
+      RTT to Edge: 12ms
+      Share: 34%
+  - id: users-ap
+    title: Asia-Pacific
+    subtitle: NRT · SIN · SYD
+    badge: CLIENT
+    palette: cobalt
+    x: 0
+    y: 1.25
+    details: APAC traffic previously experiencing 260ms+ trans-Pacific round trips to a single US origin.
+    metrics:
+      RTT to Edge: 18ms
+      Share: 18%
+  - id: edge-pop
+    title: Regional Edge
+    subtitle: 300+ Edge Caches
+    badge: L1 CACHE
+    palette: vermilion
+    x: 1.5
+    y: 0.15
+    width: 82
+    height: 32
+    details: Edge cache nodes serving immutable assets and stale-while-revalidate HTML directly from the nearest metro PoP.
+    metrics:
+      Hit Ratio: 96.4%
+      TTFB p50: 21ms
+  - id: shield
+    title: Origin Shield
+    subtitle: Tiered Coalescing
+    badge: L2 SHIELD
+    palette: plum
+    x: 2.85
+    y: 0.15
+    width: 80
+    height: 30
+    details: Regional mid-tier cache collapsing concurrent cache misses into a single upstream request per cache key.
+    metrics:
+      Collapse Rate: 94%
+      Fill p95: 62ms
+  - id: origin
+    title: Primary Origin
+    subtitle: API + Postgres
+    badge: ORIGIN
+    palette: emerald
+    x: 4.15
+    y: 0.15
+    width: 82
+    height: 34
+    details: Stateful origin cluster handling writes, personalization tokens, and cache-miss fills.
+    metrics:
+      CPU Load: 18%
+      Origin QPS: 140/s
+pipes:
+  - id: na-origin
+    from: users-na
+    to: origin
+    kind: redirect
+    label: Direct 140ms
+    color: "#C8281D"
+  - id: eu-origin
+    from: users-eu
+    to: origin
+    kind: redirect
+    label: Direct 190ms
+    color: "#C8281D"
+  - id: ap-origin
+    from: users-ap
+    to: origin
+    kind: redirect
+    label: Direct 290ms
+    color: "#C8281D"
+  - id: na-edge
+    from: users-na
+    to: edge-pop
+    kind: flow
+    label: 14ms
+  - id: eu-edge
+    from: users-eu
+    to: edge-pop
+    kind: flow
+    label: 12ms
+  - id: ap-edge
+    from: users-ap
+    to: edge-pop
+    kind: flow
+    label: 18ms
+  - id: edge-origin
+    from: edge-pop
+    to: origin
+    kind: flow
+    label: Miss Fill
+    color: "#B45309"
+  - id: edge-shield
+    from: edge-pop
+    to: shield
+    kind: flow
+    label: L2 Lookup
+    color: "#6F2C8C"
+  - id: shield-origin
+    from: shield
+    to: origin
+    kind: sync
+    label: Coalesced
+    color: "#146C3E"
+stages:
+  - id: cold-origin
+    label: 01 Direct Origin
+    headline: Uncached global traffic saturates a single origin cluster
+    summary: Requests from Americas, Europe, and Asia-Pacific travel all the way across oceans to the primary origin, spiking database CPU during launches.
+    activeNodes:
+      - users-na
+      - users-eu
+      - users-ap
+    dangerNodes:
+      - origin
+    activePipes:
+      - na-origin
+      - eu-origin
+      - ap-origin
+    callout: Trans-Pacific round trips push APAC TTFB past 290ms while origin read replicas throttle.
+    metrics:
+      - label: Global TTFB p95
+        value: 310ms
+        tone: warn
+      - label: Cache Hit Rate
+        value: 0%
+        tone: warn
+      - label: Origin QPS
+        value: 4,200/s
+        tone: warn
+  - id: edge-cache
+    label: 02 Edge Cache
+    headline: Regional PoPs serve hot catalog pages within 20ms
+    summary: Adding L1 Edge caching absorbs 88% of repeat reads close to users, dramatically reducing latency across all three regions.
+    activeNodes:
+      - users-na
+      - users-eu
+      - users-ap
+      - edge-pop
+      - origin
+    standbyNodes:
+      - shield
+    activePipes:
+      - na-edge
+      - eu-edge
+      - ap-edge
+      - edge-origin
+    callout: Cold cache invalidations can still trigger thundering-herd misses from 300 PoPs simultaneously.
+    metrics:
+      - label: Global TTFB p95
+        value: 48ms
+        tone: good
+      - label: Cache Hit Rate
+        value: 88%
+        tone: good
+      - label: Origin QPS
+        value: 510/s
+        tone: neutral
+  - id: tiered-shield
+    label: 03 Origin Shield
+    headline: Tiered Origin Shield + SWR eliminates thundering herds
+    summary: Introducing an L2 Origin Shield coalesces concurrent edge misses into a single upstream read while stale-while-revalidate refreshes in the background.
+    activeNodes:
+      - users-na
+      - users-eu
+      - users-ap
+      - edge-pop
+      - shield
+      - origin
+    activePipes:
+      - na-edge
+      - eu-edge
+      - ap-edge
+      - edge-shield
+      - shield-origin
+    callout: Origin load drops 96.6% even during flash drops, keeping p95 TTFB locked under 28ms worldwide.
+    metrics:
+      - label: Global TTFB p95
+        value: 26ms
+        tone: good
+      - label: Cache Hit Rate
+        value: 96.4%
+        tone: good
+      - label: Origin QPS
+        value: 140/s
+        tone: good

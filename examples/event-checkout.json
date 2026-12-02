@@ -1,0 +1,211 @@
+{
+  "title": "Event-Driven Checkout Pipeline",
+  "subtitle": "Decoupling payment capture and fulfillment with durable queues",
+  "nodes": [
+    {
+      "id": "storefront",
+      "title": "Storefront UI",
+      "subtitle": "Checkout Session",
+      "badge": "WEB APP",
+      "palette": "cobalt",
+      "x": 0,
+      "y": 0,
+      "details": "Browser checkout submitting idempotency-keyed order payloads with instant optimistic confirmation.",
+      "metrics": {
+        "Submit p95": "140ms",
+        "Idempotency": "UUIDv7"
+      }
+    },
+    {
+      "id": "checkout-api",
+      "title": "Checkout API",
+      "subtitle": "Order Ingress",
+      "badge": "INGRESS",
+      "palette": "ink",
+      "x": 1.25,
+      "y": 0,
+      "width": 78,
+      "height": 30,
+      "details": "Validates cart signatures, reserves stock atomically, and enqueues durable order events without blocking on downstream gateways.",
+      "metrics": {
+        "Availability": "99.99%",
+        "Throughput": "1,800 ord/m"
+      }
+    },
+    {
+      "id": "queue",
+      "title": "Event Queue",
+      "subtitle": "Durable Topic + DLQ",
+      "badge": "BROKER",
+      "palette": "vermilion",
+      "x": 2.5,
+      "y": 0,
+      "width": 82,
+      "height": 32,
+      "details": "Partitioned durable queue absorbing flash-sale traffic bursts with at-least-once delivery and exponential backoff retries.",
+      "metrics": {
+        "Lag": "< 40ms",
+        "Retention": "7 days"
+      }
+    },
+    {
+      "id": "payment",
+      "title": "Payment Worker",
+      "subtitle": "Stripe / Adyen PSP",
+      "badge": "SETTLEMENT",
+      "palette": "amber",
+      "x": 3.75,
+      "y": -0.9,
+      "width": 80,
+      "height": 30,
+      "details": "Authorizes and captures card charges asynchronously with strict idempotency keys and automatic gateway failover.",
+      "metrics": {
+        "Auth Rate": "98.7%",
+        "Retry Policy": "5x exp"
+      }
+    },
+    {
+      "id": "fulfillment",
+      "title": "Fulfillment",
+      "subtitle": "WMS + Carrier Labels",
+      "badge": "WAREHOUSE",
+      "palette": "emerald",
+      "x": 3.75,
+      "y": 0.95,
+      "width": 80,
+      "height": 30,
+      "details": "Dispatches pick-pack instructions, generates shipping labels, and triggers transactional tracking emails.",
+      "metrics": {
+        "SLA": "< 90s dispatch",
+        "Carriers": "DHL · UPS"
+      }
+    },
+    {
+      "id": "dlq",
+      "title": "Dead-Letter Replay",
+      "subtitle": "Automated Recovery",
+      "badge": "RESILIENCE",
+      "palette": "plum",
+      "x": 2.5,
+      "y": 1.3,
+      "width": 80,
+      "height": 26,
+      "details": "Captures poisoned messages or extended PSP outages for one-click audited replay once downstream health recovers.",
+      "metrics": {
+        "Lost Orders": "0",
+        "Alerting": "PagerDuty"
+      }
+    }
+  ],
+  "pipes": [
+    {
+      "id": "sf-api",
+      "from": "storefront",
+      "to": "checkout-api",
+      "label": "POST /orders",
+      "kind": "flow"
+    },
+    {
+      "id": "api-payment-sync",
+      "from": "checkout-api",
+      "to": "payment",
+      "label": "Blocking RPC",
+      "kind": "redirect",
+      "color": "#C8281D"
+    },
+    {
+      "id": "payment-fulfillment-sync",
+      "from": "payment",
+      "to": "fulfillment",
+      "label": "Coupled Call",
+      "kind": "sync",
+      "color": "#C8281D"
+    },
+    {
+      "id": "api-queue",
+      "from": "checkout-api",
+      "to": "queue",
+      "label": "OrderCreated",
+      "kind": "flow",
+      "color": "#FE5226"
+    },
+    {
+      "id": "queue-payment",
+      "from": "queue",
+      "to": "payment",
+      "label": "Charge Cmd",
+      "kind": "flow",
+      "color": "#C49123"
+    },
+    {
+      "id": "queue-fulfillment",
+      "from": "queue",
+      "to": "fulfillment",
+      "label": "Dispatch Evt",
+      "kind": "flow",
+      "color": "#146C3E"
+    },
+    {
+      "id": "payment-fulfillment-evt",
+      "from": "payment",
+      "to": "fulfillment",
+      "label": "Paid Event",
+      "kind": "sync",
+      "color": "#146C3E"
+    },
+    {
+      "id": "queue-dlq",
+      "from": "queue",
+      "to": "dlq",
+      "label": "Retry / DLQ",
+      "kind": "redirect",
+      "color": "#6F2C8C"
+    }
+  ],
+  "stages": [
+    {
+      "id": "synchronous",
+      "label": "01 Sync Lockstep",
+      "headline": "Synchronous checkout chains fail when any downstream API slows down",
+      "summary": "The storefront holds an open HTTP connection while Checkout API waits sequentially on Payment PSP and Warehouse APIs, timing out under load.",
+      "activeNodes": ["storefront", "checkout-api", "fulfillment"],
+      "dangerNodes": ["payment"],
+      "activePipes": ["sf-api", "api-payment-sync", "payment-fulfillment-sync"],
+      "callout": "A 4-second payment gateway hiccup cascades directly into HTTP 504 timeouts and duplicate customer charges.",
+      "metrics": [
+        { "label": "Checkout p95", "value": "3.4s", "tone": "warn" },
+        { "label": "Drop Error Rate", "value": "4.2%", "tone": "warn" },
+        { "label": "Retry Safety", "value": "Manual", "tone": "warn" }
+      ]
+    },
+    {
+      "id": "queued",
+      "label": "02 Queue Buffer",
+      "headline": "Durable event queue decouples order acceptance from settlement",
+      "summary": "Checkout API persists an idempotent OrderCreated event into the queue and returns HTTP 202 in under 150ms while workers drain bursts smoothly.",
+      "activeNodes": ["storefront", "checkout-api", "queue", "payment", "fulfillment"],
+      "standbyNodes": ["dlq"],
+      "activePipes": ["sf-api", "api-queue", "queue-payment", "payment-fulfillment-evt"],
+      "callout": "Traffic spikes 10x during product drops are buffered cleanly without shedding a single checkout request.",
+      "metrics": [
+        { "label": "Checkout p95", "value": "140ms", "tone": "good" },
+        { "label": "Burst Absorption", "value": "10x peak", "tone": "good" },
+        { "label": "Drop Error Rate", "value": "0.1%", "tone": "good" }
+      ]
+    },
+    {
+      "id": "resilient",
+      "label": "03 Resilient Async",
+      "headline": "Dead-letter replay guarantees zero lost orders during PSP outages",
+      "summary": "Independent payment and fulfillment consumers subscribe to the broker while failed events route to the Dead-Letter Replay worker for safe automated recovery.",
+      "activeNodes": ["storefront", "checkout-api", "queue", "payment", "fulfillment", "dlq"],
+      "activePipes": ["sf-api", "api-queue", "queue-payment", "queue-fulfillment", "payment-fulfillment-evt", "queue-dlq"],
+      "callout": "Zero lost orders and audited one-click replay even during full third-party payment gateway brownouts.",
+      "metrics": [
+        { "label": "Checkout p95", "value": "132ms", "tone": "good" },
+        { "label": "Lost Orders", "value": "0", "tone": "good" },
+        { "label": "Recovery SLA", "value": "Automated", "tone": "good" }
+      ]
+    }
+  ]
+}
