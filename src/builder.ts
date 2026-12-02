@@ -1,4 +1,4 @@
-import { parseAxonSpec } from "./parser.js";
+import { validateAxonSpec } from "./validate.js";
 import type {
 	AxonAnimationConfig,
 	AxonNode,
@@ -304,7 +304,7 @@ export class AxonBuilder<
 			})),
 		};
 
-		const parsed = parseAxonSpec(candidate);
+		const parsed = validateAxonSpec(candidate);
 		if (parsed.error || !parsed.spec) {
 			throw new Error(`Invalid AxonSpec: ${parsed.error ?? "Unknown error"}`);
 		}
@@ -367,7 +367,7 @@ export function defineAxonSpec<
 		})),
 	};
 
-	const parsed = parseAxonSpec(candidate);
+	const parsed = validateAxonSpec(candidate);
 	if (parsed.error || !parsed.spec) {
 		throw new Error(`Invalid AxonSpec: ${parsed.error ?? "Unknown error"}`);
 	}

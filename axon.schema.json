@@ -1,0 +1,517 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/roier/axon/main/axon.schema.json",
+  "title": "Axon Architecture Specification",
+  "description": "Declarative YAML/JSON schema for @roier/axon interactive isometric architecture diagrams.",
+  "type": "object",
+  "required": ["title", "nodes", "stages"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional JSON Schema reference for editor validation and autocomplete."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Architecture map title displayed in the canvas header."
+    },
+    "subtitle": {
+      "type": "string",
+      "description": "Optional concise subtitle displayed below the title."
+    },
+    "viewBox": {
+      "$ref": "#/$defs/AxonViewBox"
+    },
+    "theme": {
+      "$ref": "#/$defs/AxonTheme"
+    },
+    "animation": {
+      "$ref": "#/$defs/AxonAnimationConfig"
+    },
+    "palettes": {
+      "$ref": "#/$defs/AxonPalettes"
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Isometric nodes placed on the 2:1 grid.",
+      "items": {
+        "$ref": "#/$defs/AxonNode"
+      }
+    },
+    "pipes": {
+      "type": "array",
+      "description": "Directional pipes connecting isometric nodes.",
+      "items": {
+        "$ref": "#/$defs/AxonPipe"
+      }
+    },
+    "stages": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Ordered storytelling stages controlling node states, active pipes, narrative, and KPIs.",
+      "items": {
+        "$ref": "#/$defs/AxonStage"
+      }
+    }
+  },
+  "$defs": {
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1
+    },
+    "IdArray": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/NonEmptyString"
+      }
+    },
+    "BuiltInPaletteName": {
+      "type": "string",
+      "enum": [
+        "vermilion",
+        "cobalt",
+        "emerald",
+        "plum",
+        "amber",
+        "ink",
+        "danger",
+        "standby"
+      ]
+    },
+    "RisographPalette": {
+      "type": "object",
+      "description": "Full 6-token Risograph 3-face shading palette required for custom palette keys.",
+      "required": ["top", "left", "right", "titleColor", "tagBg", "tagText"],
+      "additionalProperties": false,
+      "properties": {
+        "top": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Top horizontal diamond face fill color."
+        },
+        "left": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Left vertical face fill color (mid-tone)."
+        },
+        "right": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Right vertical face fill color (deep shadow tone)."
+        },
+        "titleColor": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Title label ink color rendered on the top face."
+        },
+        "tagBg": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Floating pill badge background fill color."
+        },
+        "tagText": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Floating pill badge text ink color."
+        }
+      }
+    },
+    "RisographPalettePartial": {
+      "type": "object",
+      "description": "Partial override for a built-in Risograph palette preset.",
+      "additionalProperties": false,
+      "properties": {
+        "top": { "$ref": "#/$defs/NonEmptyString" },
+        "left": { "$ref": "#/$defs/NonEmptyString" },
+        "right": { "$ref": "#/$defs/NonEmptyString" },
+        "titleColor": { "$ref": "#/$defs/NonEmptyString" },
+        "tagBg": { "$ref": "#/$defs/NonEmptyString" },
+        "tagText": { "$ref": "#/$defs/NonEmptyString" }
+      }
+    },
+    "AxonPalettes": {
+      "type": "object",
+      "description": "Override built-in Risograph palettes (partial) or define custom palettes (all 6 fields required).",
+      "properties": {
+        "vermilion": { "$ref": "#/$defs/RisographPalettePartial" },
+        "cobalt": { "$ref": "#/$defs/RisographPalettePartial" },
+        "emerald": { "$ref": "#/$defs/RisographPalettePartial" },
+        "plum": { "$ref": "#/$defs/RisographPalettePartial" },
+        "amber": { "$ref": "#/$defs/RisographPalettePartial" },
+        "ink": { "$ref": "#/$defs/RisographPalettePartial" },
+        "danger": { "$ref": "#/$defs/RisographPalettePartial" },
+        "standby": { "$ref": "#/$defs/RisographPalettePartial" }
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/RisographPalette"
+      }
+    },
+    "AxonViewBoxObject": {
+      "type": "object",
+      "required": ["x", "y", "width", "height"],
+      "additionalProperties": false,
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "width": { "type": "number", "exclusiveMinimum": 0 },
+        "height": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "AxonViewBox": {
+      "description": "Optional SVG viewBox override (auto-computed cleanly from nodes, arcs, and labels if omitted).",
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^\\s*-?\\d+(?:\\.\\d+)?[\\s,]+-?\\d+(?:\\.\\d+)?[\\s,]+\\d+(?:\\.\\d+)?[\\s,]+\\d+(?:\\.\\d+)?\\s*$",
+          "description": "Space or comma-separated \"x y width height\" viewBox string."
+        },
+        {
+          "$ref": "#/$defs/AxonViewBoxObject"
+        }
+      ]
+    },
+    "AxonThemeTokens": {
+      "type": "object",
+      "description": "Custom color token overrides for theming an Axon diagram via scoped CSS variables.",
+      "additionalProperties": false,
+      "properties": {
+        "paper": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Primary canvas paper / backdrop fill."
+        },
+        "ink": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Primary foreground ink, text, and prism stroke color."
+        },
+        "inkMuted": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Muted secondary ink for subtitles and metric labels."
+        },
+        "grid": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Isometric 2:1 diamond grid stroke color."
+        },
+        "surface": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Elevated card, control rail, and inspector surface fill."
+        },
+        "border": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Structural border color."
+        },
+        "accent": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Primary interactive accent and active highlight color."
+        },
+        "shadow": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Grounded cast shadow and card elevation color."
+        }
+      }
+    },
+    "AxonTheme": {
+      "description": "Built-in surface theme preset (\"light\" | \"dark\" | \"print\") or custom theme tokens object.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": ["light", "dark", "print"]
+        },
+        {
+          "$ref": "#/$defs/AxonThemeTokens"
+        }
+      ]
+    },
+    "AxonAnimationConfig": {
+      "type": "object",
+      "description": "Configurable motion preset, timing tokens, lifecycle transitions, and spotlight choreography.",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable or disable diagram animations."
+        },
+        "preset": {
+          "type": "string",
+          "enum": ["crisp", "smooth", "dramatic", "none"],
+          "default": "crisp",
+          "description": "Built-in exponential ease-out motion choreography preset."
+        },
+        "dropDurationMs": {
+          "type": "number",
+          "minimum": 0,
+          "default": 420,
+          "description": "Stage prism drop-in duration in milliseconds."
+        },
+        "dropStaggerMs": {
+          "type": "number",
+          "minimum": 0,
+          "default": 45,
+          "description": "Stagger delay between entering prisms in milliseconds."
+        },
+        "dropDistancePx": {
+          "type": "number",
+          "minimum": 0,
+          "default": 22,
+          "description": "Vertical drop distance for entering/hidden prisms in pixels."
+        },
+        "easing": {
+          "$ref": "#/$defs/NonEmptyString",
+          "default": "cubic-bezier(0.16, 1, 0.3, 1)",
+          "description": "CSS easing curve string."
+        },
+        "pipeFlowSpeedSec": {
+          "type": "number",
+          "minimum": 0,
+          "default": 1.4,
+          "description": "Base duration in seconds for animated packet flow along active pipes."
+        },
+        "connectDurationMs": {
+          "type": "number",
+          "minimum": 0,
+          "default": 520,
+          "description": "Duration in milliseconds for directional pipe connect draw-in animation."
+        },
+        "destroyEffect": {
+          "type": "string",
+          "enum": ["shatter", "collapse", "dissolve"],
+          "default": "shatter",
+          "description": "Decommission animation style when a visible node enters destroyedNodes."
+        },
+        "destroyDurationMs": {
+          "type": "number",
+          "minimum": 0,
+          "default": 560,
+          "description": "Duration in milliseconds for the node decommission animation."
+        },
+        "spotlightDimOpacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.24,
+          "description": "Opacity applied to dimmed nodes during hover/click spotlight (0-1)."
+        }
+      }
+    },
+    "AxonNode": {
+      "type": "object",
+      "required": ["id", "title", "palette", "x", "y"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Unique identifier referenced by pipes and stages."
+        },
+        "title": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Primary label rendered on the top isometric face."
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Optional mono subtitle rendered cleanly below the prism."
+        },
+        "badge": {
+          "type": "string",
+          "description": "Optional floating pill badge rendered above the prism."
+        },
+        "palette": {
+          "description": "Built-in Risograph palette name or custom palette key defined in palettes.",
+          "anyOf": [
+            { "$ref": "#/$defs/BuiltInPaletteName" },
+            { "$ref": "#/$defs/NonEmptyString" }
+          ]
+        },
+        "shape": {
+          "type": "string",
+          "enum": ["cube", "cylinder", "stack", "shard", "cluster"],
+          "default": "cube",
+          "description": "Architectural isometric silhouette."
+        },
+        "count": {
+          "type": "integer",
+          "enum": [2, 3, 4],
+          "default": 3,
+          "description": "Repetition count for stack wafers, shard slices, or cluster sub-nodes (2-4)."
+        },
+        "x": {
+          "type": "number",
+          "description": "Isometric grid X (U-axis, travels down-right)."
+        },
+        "y": {
+          "type": "number",
+          "description": "Isometric grid Y (V-axis, travels down-left)."
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 74,
+          "description": "Optional prism half-width in SVG units."
+        },
+        "depth": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Optional prism half-depth in SVG units (defaults to width / 2 for 2:1 iso)."
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 28,
+          "description": "Optional prism extrusion height in SVG units."
+        },
+        "details": {
+          "type": "string",
+          "description": "Detailed description shown in the docked node inspector on hover/focus."
+        },
+        "metrics": {
+          "type": "object",
+          "description": "Key-value telemetry pairs shown in the docked node inspector.",
+          "additionalProperties": {
+            "type": ["string", "number"]
+          }
+        }
+      }
+    },
+    "AxonPipe": {
+      "type": "object",
+      "required": ["id", "from", "to"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Unique identifier referenced by stage.activePipes."
+        },
+        "from": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Source node ID."
+        },
+        "to": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Destination node ID."
+        },
+        "label": {
+          "type": "string",
+          "description": "Optional floating pill label placed cleanly along the pipe."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["flow", "redirect", "sync"],
+          "default": "flow",
+          "description": "Visual routing style: orthogonal flow, elevated curved redirect arc, or side sync."
+        },
+        "transport": {
+          "type": "string",
+          "enum": ["tcp", "udp", "stream", "packet"],
+          "default": "tcp",
+          "description": "Transport visualization mode: persistent stream (tcp/stream) or periodic datagram spheres (udp/packet)."
+        },
+        "packetIntervalMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 2200,
+          "description": "Interval in milliseconds between periodic sphere launches for UDP/packet pipes."
+        },
+        "packetDurationMs": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 1100,
+          "description": "Travel duration in milliseconds for each UDP/packet sphere from source to destination."
+        },
+        "packetCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4,
+          "default": 1,
+          "description": "Number of staggered spheres launched per periodic burst (1-4)."
+        },
+        "packetColor": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Custom fill color for UDP/packet spheres (defaults to pipe color)."
+        },
+        "animated": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable animated packet dashes or spheres when active."
+        },
+        "color": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Custom stroke hex or CSS color override."
+        }
+      }
+    },
+    "AxonStageMetric": {
+      "type": "object",
+      "required": ["label", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Metric label (e.g. \"Mobile LCP\")."
+        },
+        "value": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Formatted metric value (e.g. \"0.9s\")."
+        },
+        "tone": {
+          "type": "string",
+          "enum": ["good", "warn", "neutral"],
+          "default": "neutral",
+          "description": "Visual emphasis tone for the metric pill."
+        }
+      }
+    },
+    "AxonStage": {
+      "type": "object",
+      "required": ["id", "label", "headline", "summary", "activeNodes", "activePipes"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Unique stage identifier."
+        },
+        "label": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Short stepper tab label (e.g. \"01 Legacy\")."
+        },
+        "headline": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Narrative headline displayed for this stage."
+        },
+        "summary": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Concise story summary explaining what changes in this stage."
+        },
+        "activeNodes": {
+          "$ref": "#/$defs/IdArray",
+          "description": "Node IDs rendered prominently in full Risograph palette."
+        },
+        "standbyNodes": {
+          "$ref": "#/$defs/IdArray",
+          "description": "Node IDs rendered muted in standby Risograph palette."
+        },
+        "legacyNodes": {
+          "$ref": "#/$defs/IdArray",
+          "description": "Node IDs transitioning to deprecated/legacy state (muted palette + subtle diagonal top hatch)."
+        },
+        "dangerNodes": {
+          "$ref": "#/$defs/IdArray",
+          "description": "Node IDs rendered in danger palette to highlight bottlenecks or risk."
+        },
+        "destroyedNodes": {
+          "$ref": "#/$defs/IdArray",
+          "description": "Node IDs decommissioned in this stage (triggers destroy effect and leaves a dashed ghost footprint)."
+        },
+        "activePipes": {
+          "$ref": "#/$defs/IdArray",
+          "description": "Pipe IDs currently transmitting in this stage."
+        },
+        "callout": {
+          "type": "string",
+          "description": "Optional architectural decision note or highlight banner."
+        },
+        "metrics": {
+          "type": "array",
+          "description": "Optional KPI strip summarizing stage impact.",
+          "items": {
+            "$ref": "#/$defs/AxonStageMetric"
+          }
+        }
+      }
+    }
+  }
+}

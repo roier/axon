@@ -73,6 +73,11 @@ export {
 } from "./palettes.js";
 export { parseAxonSpec } from "./parser.js";
 export {
+	renderStaticSvg,
+	type RenderStaticSvgOptions,
+} from "./renderStaticSvg.js";
+export { parseAxonJsonSpec, validateAxonSpec } from "./validate.js";
+export {
 	AXON_THEMES,
 	BUILT_IN_THEME_NAMES,
 	THEME_TOKEN_KEYS,

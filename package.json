@@ -1,6 +1,6 @@
 {
   "name": "@roier/axon",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "description": "Declarative JSON/YAML interactive isometric architecture diagrams with step-by-step storytelling and Risograph palettes",
   "type": "module",
   "license": "MIT",
@@ -20,8 +20,12 @@
     "json",
     "risograph",
     "storytelling",
-    "declarative"
+    "declarative",
+    "cli"
   ],
+  "bin": {
+    "axon": "./bin/axon.mjs"
+  },
   "main": "./dist/index.mjs",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
@@ -30,13 +34,21 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.mjs"
     },
+    "./core": {
+      "types": "./dist/core.d.ts",
+      "import": "./dist/core.mjs"
+    },
+    "./schema": "./axon.schema.json",
+    "./axon.schema.json": "./axon.schema.json",
     "./axon.css": "./dist/axon.css",
     "./styles.css": "./dist/axon.css"
   },
   "files": [
+    "bin",
     "dist",
     "examples",
     "assets",
+    "axon.schema.json",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"

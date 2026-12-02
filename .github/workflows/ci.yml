@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    name: Node ${{ matrix.node-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20, 22]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck (strict TypeScript + compile-time builder tests)
+        run: npm run typecheck
+
+      - name: Build bundles & declarations
+        run: npm run build
+
+      - name: Run Vitest suite
+        run: npm test
+
+      - name: Node SSR renderToStaticMarkup smoke test (full + core + CLI)
+        run: |
+          node --input-type=module -e '
+            import assert from "node:assert/strict";
+            import { createElement } from "react";
+            import { renderToStaticMarkup } from "react-dom/server";
+            import { AxonMap, HEADLESS_MIGRATION_YAML, headlessMigrationSpec } from "./dist/index.mjs";
+            import { AxonMap as CoreAxonMap } from "./dist/core.mjs";
+
+            const fullHtml = renderToStaticMarkup(createElement(AxonMap, { spec: HEADLESS_MIGRATION_YAML }));
+            assert.ok(fullHtml.includes("<svg"), "Expected full SSR markup to include <svg>");
+            assert.ok(fullHtml.includes("aria-live=\"polite\""), "Expected ARIA live region in SSR markup");
+
+            const coreHtml = renderToStaticMarkup(createElement(CoreAxonMap, { spec: headlessMigrationSpec }));
+            assert.ok(coreHtml.includes("<svg"), "Expected @roier/axon/core SSR markup to include <svg>");
+            assert.ok(coreHtml.includes("Headless Commerce Migration"), "Expected spec title in core SSR markup");
+            console.log("SSR smoke test passed (full:", fullHtml.length, "chars, core:", coreHtml.length, "chars)");
+          '
+          node bin/axon.mjs render examples/headless-migration.yaml --stage headless-ssr --theme dark --out /tmp/axon-ci-smoke.svg
+          node -e '
+            const fs = require("node:fs");
+            const svg = fs.readFileSync("/tmp/axon-ci-smoke.svg", "utf8");
+            if (!svg.startsWith("<svg ") || !svg.includes("</svg>")) {
+              throw new Error("CLI did not emit a valid standalone SVG");
+            }
+            console.log("CLI smoke test passed:", svg.length, "bytes");
+          '

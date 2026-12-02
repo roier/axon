@@ -3,6 +3,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/roier/axon/actions/workflows/ci.yml"><img src="https://github.com/roier/axon/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+</p>
+
+<p align="center">
   <a href="https://lab.roier.systems/axon"><strong>Live Interactive Playground</strong></a>
   &nbsp;&middot;&nbsp;
   <a href="https://blog.roier.systems/axon-declarative-isometric-architecture"><strong>How It Was Built (Engineering Story)</strong></a>
@@ -33,7 +37,10 @@ Write clean architecture diagrams in YAML or JSON, step through migrations and f
 - **Step-by-Step Architecture Storytelling** — Transition between stages with subtle drop-in animations, standby/danger palette shifts, directional `from → to` pipe draw-in, persistent TCP streams, periodic UDP data spheres, face-center curved redirect arcs, and stage KPI strips.
 - **Zero-Overlap Routing & Collision-Free Labels** — Curved redirect arcs and UDP data spheres route strictly from face center to face center (never sharp diamond corners) and a bounding-box collision pass keeps every pipe label clear of all prisms, badges, subtitles, and sibling labels.
 - **Non-Obstructing Docked Inspector & Stationary Hitboxes** — Hovering or clicking any node spotlights connected edges and updates a dedicated zero-CLS docked inspector bar below the canvas — never covering a single pixel of the SVG diagram.
-- **Pan, Zoom & Keyboard Navigation** — Smooth zoom toolbar (`-` / `100%` / `+`), drag-to-pan, `Cmd/Ctrl + Scroll`, double-click zoom, click-to-focus, and `Escape` to reset.
+- **Pan, Zoom, Keyboard Navigation & ARIA Live Announcements** — Smooth zoom toolbar (`-` / `100%` / `+`), drag-to-pan, `Cmd/Ctrl + Scroll`, double-click zoom, `ArrowLeft` / `ArrowRight` stage stepping when focused, keyboard-focusable isometric nodes (`Tab` + `Enter` / `Space` to pin/unpin inspection with visible `:focus-visible` outlines), `Escape` to reset, and a visually-hidden `aria-live="polite"` region announcing stage changes and node metrics.
+- **CLI Static SVG Exporter (`npx @roier/axon render`)** — Compile any YAML or JSON spec into a standalone, self-styled `<svg>` file for READMEs, RFCs, and slide decks (`--stage`, `--theme`, `--width`, `--out`).
+- **JSON Schema for VS Code Autocomplete (`axon.schema.json`)** — Draft 2020-12 JSON Schema exported via `@roier/axon/schema` for instant YAML/JSON IntelliSense via `yaml-language-server`.
+- **Tree-Shaken Core Entry (`@roier/axon/core`)** — Import `AxonMap`, `createAxonBuilder`, `defineAxonSpec`, themes, animations, palettes, and geometry **without bundling the `yaml` parser** (saving 240+ KiB raw).
 - **Optional Tactile Audio Hook** — Emits semantic sound events (`hover-tick`, `stage-drop`, `switch`, `zoom-in`, `zoom-out`) that plug directly into Web Audio engines like **Tono**.
 - **Standalone & SSR-Safe** — Self-contained `dist/axon.css` with scoped `.axon-*` classes, `prefers-reduced-motion` support, and unique React `useId()` SVG definitions.
 
@@ -356,7 +363,112 @@ stages:
 
 ---
 
-### 7. Optional `Tono` Sound Integration
+### 7. CLI Static SVG Exporter (`npx @roier/axon render`)
+
+Export any YAML or JSON Axon spec into a standalone, self-contained `<svg>` file with embedded theme styles, Risograph paper backdrop, all 5 shapes, dead-center front-face origin ports, hidden rear-face entries, zero arrows, and collision-free labels — ideal for READMEs, RFCs, and slide decks:
+
+```bash
+# Render default stage to a standalone SVG file
+npx @roier/axon render examples/headless-migration.yaml --out diagram.svg
+
+# Select a specific stage ID or 0-based index, theme preset, and output width
+npx @roier/axon render examples/headless-migration.yaml \
+  --stage headless-ssr \
+  --theme dark \
+  --width 1280 \
+  --out headless-dark.svg
+
+# Pipe from stdin to stdout (e.g. monochrome print theme)
+cat architecture.json | npx @roier/axon render - --theme print > print.svg
+```
+
+| Flag | Short | Description |
+| --- | --- | --- |
+| `--out <file>` | `-o` | Write standalone SVG to file (prints to `stdout` when omitted) |
+| `--stage <id\|index>` | `-s` | Stage ID or 0-based numeric index (default: `0`) |
+| `--theme <preset>` | `-t` | Surface theme override: `light`, `dark`, or `print` |
+| `--width <px>` | `-w` | Explicit SVG width in pixels (height scales proportionally from `viewBox`) |
+| `--help` | `-h` | Display CLI usage and examples |
+| `--version` | `-v` | Print installed `@roier/axon` version |
+
+You can also invoke `renderStaticSvg(specOrYaml, options)` programmatically in Node scripts or build pipelines:
+
+```ts
+import { renderStaticSvg, HEADLESS_MIGRATION_YAML } from "@roier/axon";
+
+const svg = renderStaticSvg(HEADLESS_MIGRATION_YAML, {
+  stage: "headless-ssr",
+  theme: "dark",
+  width: 1200,
+});
+```
+
+---
+
+### 8. Tree-Shaken Core Bundle (`@roier/axon/core`)
+
+If your React application authors diagrams in TypeScript (`createAxonBuilder` / `defineAxonSpec`) or passes pre-parsed JSON `AxonSpec` objects, import from **`@roier/axon/core`** to omit the bundled `yaml` parser and built-in YAML examples completely (saving **240+ KiB raw**):
+
+```tsx
+import { AxonMap, createAxonBuilder } from "@roier/axon/core";
+import "@roier/axon/axon.css";
+
+const spec = createAxonBuilder({ title: "Edge Pipeline", theme: "dark" })
+  .node({ id: "client", title: "Client", palette: "cobalt", x: 0, y: 0 })
+  .node({ id: "edge", title: "Edge PoP", palette: "vermilion", shape: "cluster", x: 1.5, y: 0 })
+  .pipe({ id: "req", from: "client", to: "edge", label: "HTTPS" })
+  .stage({
+    id: "live",
+    label: "01 Live",
+    headline: "Zero-YAML client bundle",
+    summary: "Passes typed specs directly to @roier/axon/core.",
+    activeNodes: ["client", "edge"],
+    activePipes: ["req"],
+  })
+  .build();
+
+export function LeanDiagram() {
+  return <AxonMap spec={spec} />;
+}
+```
+
+---
+
+### 9. VS Code YAML / JSON Autocomplete (`axon.schema.json`)
+
+Axon publishes a strict **JSON Schema Draft 2020-12** at [`axon.schema.json`](./axon.schema.json) (also exported as `@roier/axon/schema`).
+
+For **YAML** files with the [Red Hat YAML VS Code extension](https://marketplace.visualstudio.com/items?itemName=redhat.vscode-yaml), add this modeline at the top of your `.yaml` file for instant validation, hover docs, and autocomplete:
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/roier/axon/main/axon.schema.json
+title: My Architecture
+```
+
+Or bind it locally in **JSON** specs:
+
+```json
+{
+  "$schema": "./node_modules/@roier/axon/axon.schema.json",
+  "title": "My Architecture"
+}
+```
+
+---
+
+### 10. Keyboard Navigation & Accessibility
+
+`<AxonMap />` supports full keyboard operation and screen-reader announcements out of the box:
+
+- **`ArrowLeft` / `ArrowRight`** (and **`Home` / `End`**): Step backward and forward through architecture stages whenever the map container or any control inside it has focus (automatically ignored while typing inside `<input>`, `<textarea>`, `<select>`, or `contentEditable` fields).
+- **`Tab`**: Focus visible isometric prism nodes (`role="button"`, `tabIndex={0}`, status-aware `aria-label`, `aria-pressed`) with crisp `:focus-visible` accent outlines across all 5 shapes and decommissioned ghost footprints.
+- **`Enter` / `Space`**: Pin or unpin inspection and zoom on the focused node.
+- **`Escape`**: Clear pinned node inspection and reset zoom to `100%`.
+- **ARIA Live Region**: A visually-hidden `aria-live="polite"` status region announces every stage change (e.g., `"Stage 2 of 4: 02 Edge Proxy — ..."`) as well as focused and pinned node details and telemetry metrics.
+
+---
+
+### 11. Optional `Tono` Sound Integration
 
 Connect Axon's `onSoundEvent` callback to **[Tono](https://github.com/roier/tono)** (or any Web Audio engine) for crisp tactile audio feedback:
 

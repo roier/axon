@@ -138,6 +138,26 @@
 	color: var(--axon-accent-contrast);
 }
 
+.axon-root:focus-visible {
+	outline: 2px solid var(--axon-accent);
+	outline-offset: 4px;
+	border-radius: var(--axon-radius-md);
+}
+
+/* Visually-hidden ARIA live announcements region */
+.axon-sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	clip-path: inset(50%);
+	white-space: nowrap;
+	border: 0;
+}
+
 /* Controls Bar & Sliding Stage Stepper */
 
 .axon-controls {
@@ -541,9 +561,20 @@
 	outline: none;
 }
 
+.axon-node-interactive:focus-visible {
+	outline: 2px solid var(--axon-accent);
+	outline-offset: 3px;
+}
+
 .axon-node-interactive:focus-visible .axon-face-top {
 	stroke: var(--axon-accent);
-	stroke-width: 2.6px;
+	stroke-width: 3px;
+}
+
+.axon-node-interactive:focus-visible .axon-ghost-footprint {
+	stroke: var(--axon-accent);
+	stroke-width: 2.4px;
+	opacity: 1;
 }
 
 .axon-spotlight {

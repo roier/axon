@@ -4,6 +4,22 @@ All notable changes to **@roier/axon** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] — 2026-12-02
+
+### Added
+- **GitHub Actions CI & Strict JSON Schema (`axon.schema.json`)**:
+  - Added `.github/workflows/ci.yml` verifying `npm run typecheck`, `npm run build`, `npm test`, Node SSR `renderToStaticMarkup` (full + `@roier/axon/core`), and CLI SVG export across Node `20` and `22`.
+  - Published strict JSON Schema Draft 2020-12 at `axon.schema.json` (exported via `@roier/axon/schema` and included in npm `files`) covering `AxonSpec`, `nodes`, `pipes`, `stages`, `palettes`, `theme`, and `animation` for instant VS Code YAML/JSON autocomplete (`yaml-language-server`) with full schema validation tests across all 3 built-in examples.
+- **CLI Static SVG Exporter (`bin/axon.mjs` & `renderStaticSvg`)**:
+  - Added zero-extra-dependency standalone static SVG renderer (`src/renderStaticSvg.ts` -> `dist/renderStaticSvg.mjs`) and registered CLI binary `bin/axon.mjs` (`"bin": { "axon": "./bin/axon.mjs" }`) for `npx @roier/axon render spec.yaml --out diagram.svg`.
+  - Supports `--out <file>`, `--stage <id|index>`, `--theme light|dark|print`, `--width <px>`, `--help`, and `--version`, producing self-contained SVGs with embedded theme styles, Risograph paper backdrop, all 5 shapes (`cube`, `cylinder`, `stack`, `shard`, `cluster`), dead-center front-face origin port dots, hidden rear-face entries, zero arrows, and collision-free pipe labels.
+- **Bundle Tree-Shaking Split (`@roier/axon/core`)**:
+  - Split pure spec validation (`src/validate.ts`), shared render primitives (`src/renderPrimitives.ts`), and zero-YAML `AxonMapCore` (`src/AxonMapCore.tsx`) so `@roier/axon/core` (`dist/core.mjs` + `dist/core.d.ts`) exports `AxonMap`, `createAxonBuilder`, `defineAxonSpec`, themes, animations, palettes, and geometry with **zero `yaml` parser code** — reducing raw bundle size from `403.2 KiB` (`dist/index.mjs`) to `158.3 KiB` (`dist/core.mjs`, ~61% smaller).
+- **Keyboard Navigation & ARIA Live Announcements (`src/AxonMapCore.tsx`, `src/axon.css`)**:
+  - Added `ArrowLeft` / `ArrowRight` (plus `Home` / `End`) keyboard stage stepping when the map container or its controls are focused, safely ignoring key events inside `<input>`, `<textarea>`, `<select>`, and `contentEditable` elements.
+  - Enhanced keyboard-focusable isometric node groups (`tabIndex={0}`, `role="button"`, status-aware `aria-label`, `aria-pressed`) with crisp `:focus-visible` outlines across all 5 shapes and decommissioned ghost footprints, plus `Enter` / `Space` to pin/unpin inspection.
+  - Added a visually-hidden `.axon-sr-only.axon-live-region` (`role="status"`, `aria-live="polite"`, `aria-atomic="true"`) announcing stage transitions (`"Stage 2 of 4: 02 Edge Proxy — ..."`) and focused/pinned node details and metrics.
+
 ## [1.3.1] — 2026-12-02
 
 ### Fixed
