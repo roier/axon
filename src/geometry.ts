@@ -22,13 +22,13 @@ export interface AxonRect {
 export type AxonPortSide = "nw" | "ne" | "se" | "sw";
 
 export interface VisiblePortSockets {
-	/** Back-Left top-rim socket (visible, never occluded behind prism) */
+	/** Back-Left rear wall exact geometric center (tucks behind perspective) */
 	nw: IsoPoint;
-	/** Back-Right top-rim socket (visible, never occluded behind prism) */
+	/** Back-Right rear wall exact geometric center (tucks behind perspective) */
 	ne: IsoPoint;
-	/** Front-Right visible wall lower-rim socket */
+	/** Front-Right visible wall exact geometric center */
 	se: IsoPoint;
-	/** Front-Left visible wall lower-rim socket */
+	/** Front-Left visible wall exact geometric center */
 	sw: IsoPoint;
 }
 
@@ -53,13 +53,13 @@ export interface PrismGeometry {
 }
 
 export interface CubePorts {
-	/** Back-Left visible top-rim midpoint (nw) */
+	/** Back-Left rear face exact geometric center (nw) */
 	BL: IsoPoint;
-	/** Back-Right visible top-rim midpoint (ne) */
+	/** Back-Right rear face exact geometric center (ne) */
 	BR: IsoPoint;
-	/** Front-Right visible wall lower-rim midpoint (se) */
+	/** Front-Right visible face exact geometric center (se) */
 	FR: IsoPoint;
-	/** Front-Left visible wall lower-rim midpoint (sw) */
+	/** Front-Left visible face exact geometric center (sw) */
 	FL: IsoPoint;
 	/** Center of top face */
 	TOP: IsoPoint;
@@ -152,11 +152,13 @@ export function computeShapeMetrics(
 }
 
 /**
- * Computes the 4 visible isometric port sockets and top anchor for a prism centered at `center`.
- * - Back-facing edges (`BL` / `nw`, `BR` / `ne`) sit right on the visible top-rim edge so they
- *   are NEVER occluded behind the prism.
- * - Front-facing walls (`FR` / `se`, `FL` / `sw`) sit on the visible lower-wall rim so pipes
- *   emerge directly out of the mounted circular port socket.
+ * Computes the exact geometric center of all 4 vertical side faces (`BL`/`nw`, `BR`/`ne`,
+ * `FR`/`se`, `FL`/`sw`) and the top anchor for a prism centered at `center`.
+ * - Front faces (`se`, `sw`): dead-center horizontally (50%) and vertically (50%) on the
+ *   visible front wall (adapted per shape: mid-height on `cube`/`cylinder`, middle wafer on
+ *   `stack`, middle shard on `shard`, base plinth center on `cluster`).
+ * - Back faces (`nw`, `ne`): exact geometric center of the rear wall, naturally tucked
+ *   behind the isometric top face in 3D perspective.
  */
 export function computeCubePorts(
 	center: IsoPoint,
@@ -164,28 +166,29 @@ export function computeCubePorts(
 	d: number,
 	h: number,
 	shape: AxonNodeShape = "cube",
+	count: AxonShapeCount = 3,
 ): CubePorts {
-	const wallRimOffset = Math.max(0, h - 2.5);
 	if (shape === "cylinder") {
 		const rx = w * 0.88;
 		const ry = d * 0.88;
 		const diag = Math.SQRT1_2;
+		const midH = h * 0.5;
 		return {
 			BL: {
 				x: round2(center.x - rx * diag),
-				y: round2(center.y - ry * diag),
+				y: round2(center.y - ry * diag + midH),
 			},
 			BR: {
 				x: round2(center.x + rx * diag),
-				y: round2(center.y - ry * diag),
+				y: round2(center.y - ry * diag + midH),
 			},
 			FR: {
 				x: round2(center.x + rx * diag),
-				y: round2(center.y + ry * diag + wallRimOffset),
+				y: round2(center.y + ry * diag + midH),
 			},
 			FL: {
 				x: round2(center.x - rx * diag),
-				y: round2(center.y + ry * diag + wallRimOffset),
+				y: round2(center.y + ry * diag + midH),
 			},
 			TOP: {
 				x: round2(center.x),
@@ -194,22 +197,86 @@ export function computeCubePorts(
 		};
 	}
 
+	if (shape === "stack") {
+		const { slabH, slabGap } = computeShapeMetrics("stack", count, h);
+		const midTierIdx = Math.floor((count - 1) / 2);
+		const midH = midTierIdx * (slabH + slabGap) + slabH * 0.5;
+		return {
+			BL: {
+				x: round2(center.x - w * 0.5),
+				y: round2(center.y - d * 0.5 + midH),
+			},
+			BR: {
+				x: round2(center.x + w * 0.5),
+				y: round2(center.y - d * 0.5 + midH),
+			},
+			FR: {
+				x: round2(center.x + w * 0.5),
+				y: round2(center.y + d * 0.5 + midH),
+			},
+			FL: {
+				x: round2(center.x - w * 0.5),
+				y: round2(center.y + d * 0.5 + midH),
+			},
+			TOP: {
+				x: round2(center.x),
+				y: round2(center.y - d * 0.2),
+			},
+		};
+	}
+
+	if (shape === "shard") {
+		const midH = h * 0.5;
+		const gapU = count === 4 ? 0.032 : 0.04;
+		const midIdx = Math.floor((count - 1) / 2);
+		const u0 = midIdx === 0 ? 0 : midIdx / count + gapU / 2;
+		const u1 = midIdx === count - 1 ? 1 : (midIdx + 1) / count - gapU / 2;
+		const uMid = (u0 + u1) / 2;
+		return {
+			// u = 0, v = 0.5 (solid back-left face of first shard)
+			BL: {
+				x: round2(center.x - w * 0.5),
+				y: round2(center.y - d * 0.5 + midH),
+			},
+			// u = uMid, v = 0 (back-right face of middle shard)
+			BR: {
+				x: round2(center.x + uMid * w),
+				y: round2(center.y + (uMid - 1) * d + midH),
+			},
+			// u = 1, v = 0.5 (solid front-right face of last shard)
+			FR: {
+				x: round2(center.x + w * 0.5),
+				y: round2(center.y + d * 0.5 + midH),
+			},
+			// u = uMid, v = 1 (front-left face of middle shard)
+			FL: {
+				x: round2(center.x + (uMid - 1) * w),
+				y: round2(center.y + uMid * d + midH),
+			},
+			TOP: {
+				x: round2(center.x),
+				y: round2(center.y - d * 0.2),
+			},
+		};
+	}
+
+	const midH = h * 0.5;
 	return {
 		BL: {
 			x: round2(center.x - w * 0.5),
-			y: round2(center.y - d * 0.5),
+			y: round2(center.y - d * 0.5 + midH),
 		},
 		BR: {
 			x: round2(center.x + w * 0.5),
-			y: round2(center.y - d * 0.5),
+			y: round2(center.y - d * 0.5 + midH),
 		},
 		FR: {
 			x: round2(center.x + w * 0.5),
-			y: round2(center.y + d * 0.5 + wallRimOffset),
+			y: round2(center.y + d * 0.5 + midH),
 		},
 		FL: {
 			x: round2(center.x - w * 0.5),
-			y: round2(center.y + d * 0.5 + wallRimOffset),
+			y: round2(center.y + d * 0.5 + midH),
 		},
 		TOP: {
 			x: round2(center.x),
@@ -219,7 +286,7 @@ export function computeCubePorts(
 }
 
 /**
- * Returns the 4 visible surface port sockets (`nw`, `ne`, `se`, `sw`) adapted to a prism's
+ * Returns the 4 geometric face-center port sockets (`nw`, `ne`, `se`, `sw`) adapted to a prism's
  * architectural shape (`cube`, `cylinder`, `stack`, `shard`, or `cluster`).
  */
 export function getVisiblePortSockets(
@@ -234,57 +301,31 @@ export function getVisiblePortSockets(
 }
 
 /**
- * Computes 6 outer rim shoulder ports on a prism (diamond perimeter or cylinder top ellipse).
- * All ports sit strictly on the outer perimeter of the top surface —
- * completely clear of the centered top-face title, top badge, and bottom subtitle.
+ * Returns the 4 geometric face-center ports of a prism (never sharp diamond corners).
  */
 export function getOuterRimPorts(prism: PrismGeometry): IsoPoint[] {
-	const { center: c, w, d, shape } = prism;
-	if (shape === "cylinder") {
-		const rx = w * 0.88;
-		const ry = d * 0.88;
-		const cos38 = Math.cos((38 * Math.PI) / 180);
-		const sin38 = Math.sin((38 * Math.PI) / 180);
-		return [
-			{ x: round2(c.x + rx * cos38), y: round2(c.y - ry * sin38) },
-			{ x: round2(c.x + rx), y: round2(c.y) },
-			{ x: round2(c.x + rx * cos38), y: round2(c.y + ry * sin38) },
-			{ x: round2(c.x - rx * cos38), y: round2(c.y - ry * sin38) },
-			{ x: round2(c.x - rx), y: round2(c.y) },
-			{ x: round2(c.x - rx * cos38), y: round2(c.y + ry * sin38) },
-		];
-	}
-	return [
-		{ x: round2(c.x + w * 0.72), y: round2(c.y - d * 0.28) }, // Upper-Right shoulder
-		{ x: round2(c.x + w), y: round2(c.y) }, // East corner
-		{ x: round2(c.x + w * 0.72), y: round2(c.y + d * 0.28) }, // Lower-Right shoulder
-		{ x: round2(c.x - w * 0.72), y: round2(c.y - d * 0.28) }, // Upper-Left shoulder
-		{ x: round2(c.x - w), y: round2(c.y) }, // West corner
-		{ x: round2(c.x - w * 0.72), y: round2(c.y + d * 0.28) }, // Lower-Left shoulder
-	];
+	const sockets = getVisiblePortSockets(prism);
+	return [sockets.nw, sockets.ne, sockets.se, sockets.sw];
 }
 
-function pickOuterRimPort(prism: PrismGeometry, target: IsoPoint): IsoPoint {
-	const ports = getOuterRimPorts(prism);
-	const dx = (target.x - prism.center.x) / Math.max(1, prism.w);
-	const dy = (target.y - prism.center.y) / Math.max(1, prism.d);
-	const len = Math.hypot(dx, dy) || 1;
-	const ux = dx / len;
-	const uy = dy / len;
+function pickFaceCenterPort(
+	prism: PrismGeometry,
+	target: IsoPoint,
+): { point: IsoPoint; side: AxonPortSide } {
+	const sockets = getVisiblePortSockets(prism);
+	const dx = target.x - prism.center.x;
+	const dy = target.y - prism.center.y;
 
-	let best = ports[0];
-	let bestDot = Number.NEGATIVE_INFINITY;
-	for (const pt of ports) {
-		const px = (pt.x - prism.center.x) / Math.max(1, prism.w);
-		const py = (pt.y - prism.center.y) / Math.max(1, prism.d);
-		const pLen = Math.hypot(px, py) || 1;
-		const dot = (px / pLen) * ux + (py / pLen) * uy;
-		if (dot > bestDot) {
-			bestDot = dot;
-			best = pt;
-		}
+	if (dx >= 0 && dy >= 0) {
+		return { point: sockets.se, side: "se" };
 	}
-	return best;
+	if (dx < 0 && dy >= 0) {
+		return { point: sockets.sw, side: "sw" };
+	}
+	if (dx >= 0 && dy < 0) {
+		return { point: sockets.ne, side: "ne" };
+	}
+	return { point: sockets.nw, side: "nw" };
 }
 
 /**
@@ -298,7 +339,7 @@ export function computePrismGeometry(node: AxonNode): PrismGeometry {
 	const count: AxonShapeCount = node.count ?? 3;
 	const { visualHeight, topLift } = computeShapeMetrics(shape, count, h);
 	const center = projectIso(node.x, node.y);
-	const ports = computeCubePorts(center, w, d, visualHeight, shape);
+	const ports = computeCubePorts(center, w, d, visualHeight, shape, count);
 
 	return {
 		node,
@@ -526,8 +567,8 @@ function preferredUpwardNormal(from: IsoPoint, to: IsoPoint): IsoPoint {
 }
 
 /**
- * Picks optimal start & end ports between two isometric prisms based on grid delta.
- * Redirect arcs anchor strictly to outer rim shoulder ports (never the top-face center).
+ * Picks optimal start & end face-center ports between two isometric prisms based on grid delta.
+ * Redirect arcs anchor strictly to exact face centers (never sharp diamond corners).
  */
 export function selectPipePorts(
 	from: PrismGeometry,
@@ -536,8 +577,8 @@ export function selectPipePorts(
 ): {
 	start: IsoPoint;
 	end: IsoPoint;
-	startSide: AxonPortSide | "rim";
-	endSide: AxonPortSide | "rim";
+	startSide: AxonPortSide;
+	endSide: AxonPortSide;
 } {
 	if (kind === "redirect") {
 		const n = preferredUpwardNormal(from.center, to.center);
@@ -550,11 +591,13 @@ export function selectPipePorts(
 			x: (from.center.x + to.center.x) / 2 + n.x * bow,
 			y: (from.center.y + to.center.y) / 2 + n.y * bow,
 		};
+		const startPick = pickFaceCenterPort(from, target);
+		const endPick = pickFaceCenterPort(to, target);
 		return {
-			start: pickOuterRimPort(from, target),
-			end: pickOuterRimPort(to, target),
-			startSide: "rim",
-			endSide: "rim",
+			start: startPick.point,
+			end: endPick.point,
+			startSide: startPick.side,
+			endSide: endPick.side,
 		};
 	}
 
@@ -749,6 +792,8 @@ function buildRedirectCandidate(
 ): {
 	start: IsoPoint;
 	end: IsoPoint;
+	startSide: AxonPortSide;
+	endSide: AxonPortSide;
 	ctrl: IsoPoint;
 	outwardNormal: IsoPoint;
 	midPoint: IsoPoint;
@@ -769,8 +814,10 @@ function buildRedirectCandidate(
 		y: (from.center.y + to.center.y) / 2 + normal.y * provisionalBow,
 	};
 
-	const start = pickOuterRimPort(from, provisionalTarget);
-	const end = pickOuterRimPort(to, provisionalTarget);
+	const startPick = pickFaceCenterPort(from, provisionalTarget);
+	const endPick = pickFaceCenterPort(to, provisionalTarget);
+	const start = startPick.point;
+	const end = endPick.point;
 
 	const seDx = end.x - start.x;
 	const seDy = end.y - start.y;
@@ -791,11 +838,19 @@ function buildRedirectCandidate(
 		y: round1(0.25 * start.y + 0.5 * ctrl.y + 0.25 * end.y),
 	};
 
-	return { start, end, ctrl, outwardNormal: outward, midPoint };
+	return {
+		start,
+		end,
+		startSide: startPick.side,
+		endSide: endPick.side,
+		ctrl,
+		outwardNormal: outward,
+		midPoint,
+	};
 }
 
 /**
- * Computes the complete SVG path, outer-rim endpoints, directional tangent angle,
+ * Computes the complete SVG path, face-center endpoints, directional tangent angle,
  * and label midpoint for any pipe. When `obstaclePrisms` is provided, redirect
  * arcs automatically choose the clearest arch side around intermediate cubes.
  */
@@ -864,8 +919,8 @@ export function computePipeRoute(
 			path,
 			start: chosen.start,
 			end: chosen.end,
-			startSocket: { point: chosen.start, side: "rim" },
-			endSocket: { point: chosen.end, side: "rim" },
+			startSocket: { point: chosen.start, side: chosen.startSide },
+			endSocket: { point: chosen.end, side: chosen.endSide },
 			midPoint: chosen.midPoint,
 			labelPoint: chosen.midPoint,
 			endAngleDeg,

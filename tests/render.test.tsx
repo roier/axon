@@ -99,7 +99,7 @@ describe("AxonMap React SSR rendering", () => {
 		expect(html).not.toContain("axon-narrative");
 	});
 
-	it("renders the docked inspector strictly OUTSIDE .axon-stage-viewport with zero canvas overlap", () => {
+	it("renders the docked inspector strictly OUTSIDE .axon-stage-viewport with zero-CLS inner wrapper", () => {
 		const html = renderToStaticMarkup(
 			createElement(AxonMap, { spec: HEADLESS_MIGRATION_YAML }),
 		);
@@ -110,22 +110,24 @@ describe("AxonMap React SSR rendering", () => {
 
 		expect(viewportStart).toBeGreaterThan(-1);
 		expect(inspectorStart).toBeGreaterThan(viewportClose);
+		expect(html).toContain('class="axon-inspector-inner"');
+		expect(html).toContain('class="axon-inspector-content"');
 		expect(html).toContain(
 			"Hover or click any block to inspect node details and metrics",
 		);
 	});
 
-	it("renders directional connect draw-in attributes and periodic UDP data spheres with animateMotion", () => {
+	it("renders directional connect draw-in attributes and periodic UDP data spheres with ZERO incoming arrows", () => {
 		const html = renderToStaticMarkup(
 			createElement(AxonMap, {
 				spec: HEADLESS_MIGRATION_YAML,
 				initialStage: "headless-ssr",
 			}),
 		);
-		// Directional connect draw-in on active pipes
+		// Directional connect draw-in on active pipes, and strictly ZERO arrowheads
 		expect(html).toContain('pathLength="100"');
 		expect(html).toContain('data-pipe-connecting="true"');
-		expect(html).toContain('class="axon-pipe-arrow"');
+		expect(html).not.toContain('class="axon-pipe-arrow"');
 
 		// UDP periodic data spheres for rum-pulse (packetCount: 2)
 		expect(html).toContain('data-transport="udp"');
@@ -145,25 +147,58 @@ describe("AxonMap React SSR rendering", () => {
 		);
 		expect(staticHtml).not.toContain("<animateMotion");
 		expect(staticHtml).not.toContain('data-pipe-connecting="true"');
+		expect(staticHtml).not.toContain('class="axon-pipe-arrow"');
 		expect(staticHtml).toContain('class="axon-udp-static-dot"');
 	});
 
-	it("renders foreground .axon-ports-layer AFTER .axon-nodes-layer with visible origin and destination sockets", () => {
+	it("renders foreground .axon-ports-layer AFTER .axon-nodes-layer with front-face origin sockets only and hidden rear-face entries", () => {
 		const html = renderToStaticMarkup(
 			createElement(AxonMap, {
 				spec: HEADLESS_MIGRATION_YAML,
 				initialStage: "edge-proxy",
 			}),
 		);
+		const pipesLayerIdx = html.indexOf('class="axon-pipes-layer"');
 		const nodesLayerIdx = html.indexOf('class="axon-nodes-layer"');
 		const portsLayerIdx = html.indexOf('class="axon-ports-layer"');
 		const labelsLayerIdx = html.indexOf('class="axon-pipe-labels-layer"');
 
-		expect(nodesLayerIdx).toBeGreaterThan(-1);
+		expect(pipesLayerIdx).toBeGreaterThan(-1);
+		expect(nodesLayerIdx).toBeGreaterThan(pipesLayerIdx);
 		expect(portsLayerIdx).toBeGreaterThan(nodesLayerIdx);
 		expect(labelsLayerIdx).toBeGreaterThan(portsLayerIdx);
+
+		// Visible front-face origin port dots exist, while incoming/rear destinations have zero dots & zero arrows
 		expect(html).toContain('data-port-role="origin"');
-		expect(html).toContain('data-port-role="destination"');
+		expect(html).not.toContain('data-port-role="destination"');
+		expect(html).not.toContain('class="axon-pipe-arrow"');
+
+		// A pipe exiting a rear face (nw) into a rear face (ne) should NOT emit a foreground origin dot
+		const rearOnlySpec = defineAxonSpec({
+			title: "Rear Face Pipe",
+			nodes: [
+				{ id: "a", title: "A", palette: "cobalt", x: 0, y: 0 },
+				{ id: "b", title: "B", palette: "emerald", x: 2, y: 0 },
+			],
+			pipes: [
+				{ id: "back-to-front", from: "b", to: "a", kind: "flow" },
+			],
+			stages: [
+				{
+					id: "s1",
+					label: "01",
+					headline: "Reverse pipe",
+					summary: "Exits rear nw face of B into front se face of A.",
+					activeNodes: ["a", "b"],
+					activePipes: ["back-to-front"],
+				},
+			],
+		});
+		const rearHtml = renderToStaticMarkup(
+			createElement(AxonMap, { spec: rearOnlySpec }),
+		);
+		expect(rearHtml).not.toContain('data-port-role="origin"');
+		expect(rearHtml).not.toContain('class="axon-pipe-arrow"');
 	});
 
 	it("renders all 5 architectural shapes plus legacy hatch and destroyed ghost footprints via SSR", () => {

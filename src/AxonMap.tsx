@@ -5,6 +5,7 @@ import {
 	resolveAnimationConfig,
 } from "./animations.js";
 import {
+	type AxonPortSide,
 	type AxonRect,
 	type IsoPoint,
 	type PipeLabelPlacement,
@@ -44,6 +45,43 @@ const SVG_MONO_FONT =
 
 function isPacketTransport(transport?: AxonPipeTransport): boolean {
 	return transport === "udp" || transport === "packet";
+}
+
+function isFrontFaceSide(side: AxonPortSide | "rim"): side is "se" | "sw" {
+	return side === "se" || side === "sw";
+}
+
+/**
+ * Builds an SVG clip path matching a prism's visible front wall (`se` or `sw`),
+ * expanded slightly (+1.1px) along the outer border so pipes emerging from or
+ * entering the exact face center cross the front wall and outer prism stroke
+ * cleanly without any gap or double-alpha overlap on the paper background.
+ */
+function buildFrontFaceClipPath(
+	prism: PrismGeometry,
+	side: "se" | "sw",
+): string {
+	const { center, w, d, shape, visualHeight } = prism;
+	const cx = center.x;
+	const cy = center.y;
+	const pad = 1.1;
+
+	if (shape === "cylinder") {
+		const rx = Number((w * 0.88).toFixed(2));
+		const ry = Number((d * 0.88).toFixed(2));
+		const rxPad = Number((rx + pad).toFixed(2));
+		const ryPad = Number((ry + pad).toFixed(2));
+		const cylH = visualHeight;
+		if (side === "se") {
+			return `M ${cx} ${cy + ry} A ${rxPad} ${ryPad} 0 0 0 ${cx + rxPad} ${cy} L ${cx + rxPad} ${cy + cylH + pad} A ${rxPad} ${ryPad} 0 0 1 ${cx} ${cy + ry + cylH + pad} Z`;
+		}
+		return `M ${cx - rxPad} ${cy} A ${rxPad} ${ryPad} 0 0 0 ${cx} ${cy + ry} L ${cx} ${cy + ry + cylH + pad} A ${rxPad} ${ryPad} 0 0 1 ${cx - rxPad} ${cy + cylH + pad} Z`;
+	}
+
+	if (side === "se") {
+		return `M ${cx} ${cy + d} L ${cx + w + pad} ${cy} L ${cx + w + pad} ${cy + visualHeight + pad} L ${cx} ${cy + d + visualHeight + pad} Z`;
+	}
+	return `M ${cx - w - pad} ${cy} L ${cx} ${cy + d} L ${cx} ${cy + d + visualHeight + pad} L ${cx - w - pad} ${cy + visualHeight + pad} Z`;
 }
 
 function ChevronLeftIcon() {
@@ -1510,6 +1548,10 @@ function AxonMapCanvas({
 	const [isDragging, setIsDragging] = useState<boolean>(false);
 
 	const viewportRef = useRef<HTMLDivElement | null>(null);
+	const dockInnerRef = useRef<HTMLDivElement | null>(null);
+	const [dockMeasuredHeight, setDockMeasuredHeight] = useState<number | null>(
+		null,
+	);
 	const dragRef = useRef({
 		active: false,
 		moved: false,
@@ -1870,15 +1912,41 @@ function AxonMapCanvas({
 			)
 		: null;
 
+	// Track inspector inner height so narrow/mobile viewports smoothly animate height changes
+	// while desktop (>= 640px) stays locked at a fixed zero-CLS height via CSS.
+	useEffect(() => {
+		if (!interactive) return;
+		const inner = dockInnerRef.current;
+		if (!inner) return;
+		const measure = () => {
+			const next = Math.ceil(inner.getBoundingClientRect().height);
+			if (next > 0) {
+				setDockMeasuredHeight((prev) => (prev === next ? prev : next));
+			}
+		};
+		measure();
+		if (typeof ResizeObserver === "undefined") return;
+		const ro = new ResizeObserver(measure);
+		ro.observe(inner);
+		return () => ro.disconnect();
+	}, [interactive, inspectedNode?.id, selectedNodeId]);
+
 	const stageTone = getStageTone(currentStage);
 
-	const regularPipes = useMemo(
-		() => spec.pipes.filter((p) => p.kind !== "redirect"),
-		[spec.pipes],
-	);
-	const redirectPipes = useMemo(
-		() => spec.pipes.filter((p) => p.kind === "redirect"),
-		[spec.pipes],
+	const nodeIndexMap = useMemo(() => {
+		const map = new Map<string, number>();
+		sortedNodes.forEach((node, idx) => {
+			map.set(node.id, idx);
+		});
+		return map;
+	}, [sortedNodes]);
+
+	const getFrontFaceClipId = useCallback(
+		(nodeId: string, side: "se" | "sw") => {
+			const idx = nodeIndexMap.get(nodeId);
+			return idx !== undefined ? `${svgPrefix}_face_${idx}_${side}` : null;
+		},
+		[nodeIndexMap, svgPrefix],
 	);
 
 	const shadowFilterId = `${svgPrefix}_shadow`;
@@ -1888,28 +1956,19 @@ function AxonMapCanvas({
 	const gridMaskId = `${svgPrefix}_grid_mask`;
 	const legacyHatchPatternId = `${svgPrefix}_legacy_hatch`;
 
-	const renderPipe = (pipe: AxonPipe) => {
-		const fromPrism = prismMap.get(pipe.from);
-		const route = pipeRoutes.get(pipe.id);
-		if (!fromPrism || !route) return null;
-
-		const isActive = activePipeSet.has(pipe.id);
-		const isDimmed =
-			isActive &&
-			spotlightNodeId !== null &&
-			pipe.from !== spotlightNodeId &&
-			pipe.to !== spotlightNodeId;
-
-		const fromPalette = resolvePalette(fromPrism.node.palette, spec.palettes);
-		const strokeColor = resolvePipeColor(pipe, fromPalette, resolvedTheme.name);
+	const renderPipeGeometryPrimitives = (
+		pipe: AxonPipe,
+		route: PipeRouteGeometry,
+		strokeColor: string,
+		isActive: boolean,
+		isAnimated: boolean,
+		isConnecting: boolean,
+		connectSeq: number,
+		keyPrefix: string,
+		withPaperCasing: boolean,
+	) => {
 		const kind = pipe.kind ?? "flow";
 		const isPacket = isPacketTransport(pipe.transport);
-		const isAnimated =
-			resolvedAnimation.enabled && (pipe.animated ?? true) && isActive;
-		const isConnecting =
-			resolvedAnimation.enabled && isActive && connectingPipeIds.has(pipe.id);
-		const connectSeq = pipeConnectSeq[pipe.id] ?? 0;
-
 		const sphereColor = pipe.packetColor ?? strokeColor;
 		const intervalMs = Math.max(400, pipe.packetIntervalMs ?? 2200);
 		const travelMs = Math.max(250, pipe.packetDurationMs ?? 1100);
@@ -1928,15 +1987,21 @@ function AxonMapCanvas({
 				: 0;
 
 		return (
-			<g
-				key={pipe.id}
-				className="axon-pipe-group"
-				data-visible={isActive ? "true" : "false"}
-				data-dimmed={isDimmed ? "true" : "false"}
-				data-pipe-id={pipe.id}
-				data-transport={isPacket ? "udp" : "tcp"}
-				data-pipe-connecting={isConnecting ? "true" : "false"}
-			>
+			<>
+				{/* Crisp paper casing on visible front walls keeps color-matched pipes razor-sharp */}
+				{withPaperCasing ? (
+					<path
+						d={route.path}
+						className="axon-pipe-wall-casing"
+						fill="none"
+						stroke="var(--axon-paper, #FFF9D9)"
+						strokeWidth={isPacket ? 4.2 : kind === "redirect" ? 5.0 : 5.6}
+						strokeLinecap="round"
+						strokeLinejoin="round"
+						strokeOpacity={0.94}
+					/>
+				) : null}
+
 				{isPacket ? (
 					<>
 						{/* Lightweight dotted UDP/packet guide route */}
@@ -1944,13 +2009,13 @@ function AxonMapCanvas({
 							d={route.path}
 							className="axon-pipe-guide"
 							stroke={strokeColor}
-							strokeOpacity={0.44}
+							strokeOpacity={withPaperCasing ? 0.62 : 0.44}
 							strokeWidth={1.7}
 							strokeDasharray="2.5 5.5"
 						/>
 						{/* Directional connect draw-in stroke from -> to */}
 						<path
-							key={`${pipe.id}-connect-${connectSeq}`}
+							key={`${keyPrefix}-connect-${connectSeq}`}
 							d={route.path}
 							pathLength={100}
 							className="axon-pipe-connect-stroke"
@@ -1964,7 +2029,7 @@ function AxonMapCanvas({
 					<>
 						{/* Subtle Risograph under-track that draws cleanly from -> to */}
 						<path
-							key={`${pipe.id}-track-${connectSeq}`}
+							key={`${keyPrefix}-track-${connectSeq}`}
 							d={route.path}
 							pathLength={100}
 							className="axon-pipe-track"
@@ -1975,7 +2040,7 @@ function AxonMapCanvas({
 						/>
 						{/* Directional connect lead stroke from -> to */}
 						<path
-							key={`${pipe.id}-connect-${connectSeq}`}
+							key={`${keyPrefix}-connect-${connectSeq}`}
 							d={route.path}
 							pathLength={100}
 							className="axon-pipe-connect-stroke"
@@ -1986,7 +2051,7 @@ function AxonMapCanvas({
 						/>
 						{/* Continuous directional packet flow stream */}
 						<path
-							key={`${pipe.id}-stream-${connectSeq}`}
+							key={`${keyPrefix}-stream-${connectSeq}`}
 							d={route.path}
 							className="axon-pipe-stream"
 							data-kind={kind}
@@ -2006,7 +2071,7 @@ function AxonMapCanvas({
 								{Array.from({ length: packetCount }, (_, idx) => {
 									const beginSec = `${((idx * staggerMs) / 1000).toFixed(3)}s`;
 									return (
-										<g key={`${pipe.id}-pkt-${idx}`}>
+										<g key={`${keyPrefix}-pkt-${idx}`}>
 											<g className="axon-udp-packet">
 												<circle
 													cx="0"
@@ -2052,22 +2117,24 @@ function AxonMapCanvas({
 									);
 								})}
 								{/* Static reduced-motion fallback dot revealed via CSS media query */}
-								<g
-									className="axon-udp-static-dot"
-									data-reduced-fallback="true"
-									transform={`translate(${route.midPoint.x}, ${route.midPoint.y})`}
-								>
-									<circle
-										cx="0"
-										cy="0"
-										r="4.5"
-										fill={sphereColor}
-										stroke="var(--axon-prism-stroke, #1E120D)"
-										strokeWidth="1.45"
-									/>
-								</g>
+								{!withPaperCasing ? (
+									<g
+										className="axon-udp-static-dot"
+										data-reduced-fallback="true"
+										transform={`translate(${route.midPoint.x}, ${route.midPoint.y})`}
+									>
+										<circle
+											cx="0"
+											cy="0"
+											r="4.5"
+											fill={sphereColor}
+											stroke="var(--axon-prism-stroke, #1E120D)"
+											strokeWidth="1.45"
+										/>
+									</g>
+								) : null}
 							</>
-						) : (
+						) : !withPaperCasing ? (
 							<g
 								className="axon-udp-static-dot"
 								data-reduced-fallback="false"
@@ -2082,14 +2149,75 @@ function AxonMapCanvas({
 									strokeWidth="1.45"
 								/>
 							</g>
-						)}
+						) : null}
 					</g>
 				) : null}
-			</g>
+			</>
 		);
 	};
 
-	const renderPipePorts = (pipe: AxonPipe) => {
+	const renderUdpArrivalPulse = (
+		pipe: AxonPipe,
+		route: PipeRouteGeometry,
+		strokeColor: string,
+		isActive: boolean,
+		isAnimated: boolean,
+	) => {
+		const isPacket = isPacketTransport(pipe.transport);
+		if (!isPacket || !isActive || !isAnimated) return null;
+
+		const sphereColor = pipe.packetColor ?? strokeColor;
+		const intervalMs = Math.max(400, pipe.packetIntervalMs ?? 2200);
+		const travelMs = Math.max(250, pipe.packetDurationMs ?? 1100);
+		const packetCount = Math.max(
+			1,
+			Math.min(4, Math.round(pipe.packetCount ?? 1)),
+		);
+		const cycleMs = Math.max(intervalMs, travelMs + 250);
+		const ratio = Number(Math.min(0.92, travelMs / cycleMs).toFixed(4));
+		const cycleSec = `${(cycleMs / 1000).toFixed(3)}s`;
+		const staggerMs =
+			packetCount > 1
+				? Math.min(260, Math.floor((travelMs * 0.65) / packetCount))
+				: 0;
+
+		return Array.from({ length: packetCount }, (_, idx) => {
+			const beginSec = `${((idx * staggerMs) / 1000).toFixed(3)}s`;
+			const arrivalKeyTimes = `0;${Math.max(0.01, Number((ratio - 0.02).toFixed(4)))};${ratio};${Math.min(0.99, Number((ratio + 0.14).toFixed(4)))};1`;
+			return (
+				<circle
+					key={`${pipe.id}-arrival-${idx}`}
+					className="axon-udp-arrival"
+					cx={route.endSocket.point.x}
+					cy={route.endSocket.point.y}
+					r="4.2"
+					fill="none"
+					stroke={sphereColor}
+					strokeWidth="1.8"
+					opacity="0"
+				>
+					<animate
+						attributeName="r"
+						dur={cycleSec}
+						begin={beginSec}
+						repeatCount="indefinite"
+						values="4.2;4.2;5.2;11.5;4.2"
+						keyTimes={arrivalKeyTimes}
+					/>
+					<animate
+						attributeName="opacity"
+						dur={cycleSec}
+						begin={beginSec}
+						repeatCount="indefinite"
+						values="0;0;0.65;0;0"
+						keyTimes={arrivalKeyTimes}
+					/>
+				</circle>
+			);
+		});
+	};
+
+	const renderPipe = (pipe: AxonPipe) => {
 		const fromPrism = prismMap.get(pipe.from);
 		const route = pipeRoutes.get(pipe.id);
 		if (!fromPrism || !route) return null;
@@ -2110,20 +2238,67 @@ function AxonMapCanvas({
 			resolvedAnimation.enabled && isActive && connectingPipeIds.has(pipe.id);
 		const connectSeq = pipeConnectSeq[pipe.id] ?? 0;
 
-		const sphereColor = pipe.packetColor ?? strokeColor;
-		const intervalMs = Math.max(400, pipe.packetIntervalMs ?? 2200);
-		const travelMs = Math.max(250, pipe.packetDurationMs ?? 1100);
-		const packetCount = Math.max(
-			1,
-			Math.min(4, Math.round(pipe.packetCount ?? 1)),
+		return (
+			<g
+				key={pipe.id}
+				className="axon-pipe-group"
+				data-visible={isActive ? "true" : "false"}
+				data-dimmed={isDimmed ? "true" : "false"}
+				data-pipe-id={pipe.id}
+				data-kind={pipe.kind ?? "flow"}
+				data-transport={isPacket ? "udp" : "tcp"}
+				data-pipe-connecting={isConnecting ? "true" : "false"}
+			>
+				{renderPipeGeometryPrimitives(
+					pipe,
+					route,
+					strokeColor,
+					isActive,
+					isAnimated,
+					isConnecting,
+					connectSeq,
+					pipe.id,
+					false,
+				)}
+
+				{/* Rear-face UDP arrival pulse stays behind prism silhouette */}
+				{!isFrontFaceSide(route.endSocket.side)
+					? renderUdpArrivalPulse(pipe, route, strokeColor, isActive, isAnimated)
+					: null}
+			</g>
 		);
-		const cycleMs = Math.max(intervalMs, travelMs + 250);
-		const ratio = Number(Math.min(0.92, travelMs / cycleMs).toFixed(4));
-		const cycleSec = `${(cycleMs / 1000).toFixed(3)}s`;
-		const staggerMs =
-			packetCount > 1
-				? Math.min(260, Math.floor((travelMs * 0.65) / packetCount))
-				: 0;
+	};
+
+	const renderPipePorts = (pipe: AxonPipe) => {
+		const fromPrism = prismMap.get(pipe.from);
+		const route = pipeRoutes.get(pipe.id);
+		if (!fromPrism || !route) return null;
+
+		const startIsFront = isFrontFaceSide(route.startSocket.side);
+		const endIsFront = isFrontFaceSide(route.endSocket.side);
+		if (!startIsFront && !endIsFront) return null;
+
+		const isActive = activePipeSet.has(pipe.id);
+		const isDimmed =
+			isActive &&
+			spotlightNodeId !== null &&
+			pipe.from !== spotlightNodeId &&
+			pipe.to !== spotlightNodeId;
+
+		const fromPalette = resolvePalette(fromPrism.node.palette, spec.palettes);
+		const strokeColor = resolvePipeColor(pipe, fromPalette, resolvedTheme.name);
+		const isAnimated =
+			resolvedAnimation.enabled && (pipe.animated ?? true) && isActive;
+		const isConnecting =
+			resolvedAnimation.enabled && isActive && connectingPipeIds.has(pipe.id);
+		const connectSeq = pipeConnectSeq[pipe.id] ?? 0;
+
+		const startClipId = startIsFront
+			? getFrontFaceClipId(pipe.from, route.startSocket.side as "se" | "sw")
+			: null;
+		const endClipId = endIsFront
+			? getFrontFaceClipId(pipe.to, route.endSocket.side as "se" | "sw")
+			: null;
 
 		return (
 			<g
@@ -2133,76 +2308,53 @@ function AxonMapCanvas({
 				data-dimmed={isDimmed ? "true" : "false"}
 				data-pipe-ports={pipe.id}
 			>
-				{/* Origin circular port socket mounted visibly on source wall/rim */}
-				<PortSocket
-					pt={route.startSocket.point}
-					color={strokeColor}
-					role="origin"
-					active={isActive}
-				/>
+				{/* Front-wall clipped overlay so pipes exit the dead-center of visible front walls cleanly */}
+				{startClipId ? (
+					<g clipPath={`url(#${startClipId})`}>
+						{renderPipeGeometryPrimitives(
+							pipe,
+							route,
+							strokeColor,
+							isActive,
+							isAnimated,
+							isConnecting,
+							connectSeq,
+							`${pipe.id}-start-wall`,
+							true,
+						)}
+					</g>
+				) : null}
 
-				{/* Destination circular port socket mounted visibly on destination wall/rim */}
-				<PortSocket
-					pt={route.endSocket.point}
-					color={strokeColor}
-					role="destination"
-					active={isActive}
-				/>
+				{/* Front-wall clipped overlay for reverse/incoming pipes entering a visible front face */}
+				{endClipId ? (
+					<g clipPath={`url(#${endClipId})`}>
+						{renderPipeGeometryPrimitives(
+							pipe,
+							route,
+							strokeColor,
+							isActive,
+							isAnimated,
+							isConnecting,
+							connectSeq,
+							`${pipe.id}-end-wall`,
+							true,
+						)}
+					</g>
+				) : null}
 
-				{/* Directional arrival chevron pointing cleanly into the destination socket */}
-				<g
-					key={`${pipe.id}-arrow-${connectSeq}`}
-					className="axon-pipe-arrow"
-					data-pipe-connecting={isConnecting ? "true" : "false"}
-					transform={`translate(${route.endSocket.point.x}, ${route.endSocket.point.y}) rotate(${route.endAngleDeg})`}
-					aria-hidden="true"
-				>
-					<path
-						d="M -12.5 -4.4 L -6.4 0 L -12.5 4.4"
-						fill="none"
-						stroke={strokeColor}
-						strokeWidth="2.1"
-						strokeLinecap="round"
-						strokeLinejoin="round"
+				{/* Origin circular port socket mounted dead-center ONLY on visible front faces (se / sw) */}
+				{startIsFront ? (
+					<PortSocket
+						pt={route.startSocket.point}
+						color={strokeColor}
+						role="origin"
+						active={isActive}
 					/>
-				</g>
+				) : null}
 
-				{/* Foreground arrival pulse ring for UDP/packet spheres */}
-				{isPacket && isActive && isAnimated
-					? Array.from({ length: packetCount }, (_, idx) => {
-							const beginSec = `${((idx * staggerMs) / 1000).toFixed(3)}s`;
-							const arrivalKeyTimes = `0;${Math.max(0.01, Number((ratio - 0.02).toFixed(4)))};${ratio};${Math.min(0.99, Number((ratio + 0.14).toFixed(4)))};1`;
-							return (
-								<circle
-									key={`${pipe.id}-arrival-${idx}`}
-									className="axon-udp-arrival"
-									cx={route.endSocket.point.x}
-									cy={route.endSocket.point.y}
-									r="4.2"
-									fill="none"
-									stroke={sphereColor}
-									strokeWidth="1.8"
-									opacity="0"
-								>
-									<animate
-										attributeName="r"
-										dur={cycleSec}
-										begin={beginSec}
-										repeatCount="indefinite"
-										values="4.2;4.2;5.2;11.5;4.2"
-										keyTimes={arrivalKeyTimes}
-									/>
-									<animate
-										attributeName="opacity"
-										dur={cycleSec}
-										begin={beginSec}
-										repeatCount="indefinite"
-										values="0;0;0.65;0;0"
-										keyTimes={arrivalKeyTimes}
-									/>
-								</circle>
-							);
-						})
+				{/* Foreground UDP arrival pulse ring on visible front faces (zero arrows) */}
+				{endIsFront
+					? renderUdpArrivalPulse(pipe, route, strokeColor, isActive, isAnimated)
 					: null}
 			</g>
 		);
@@ -2550,6 +2702,22 @@ function AxonMapCanvas({
 									fill={`url(#${gridGradId})`}
 								/>
 							</mask>
+
+							{/* Per-node visible front-wall clip paths (se / sw) for seamless center-face pipe exits */}
+							{sortedNodes.map((node, idx) => {
+								const prism = prismMap.get(node.id);
+								if (!prism) return null;
+								return (
+									<g key={`clips-${node.id}`}>
+										<clipPath id={`${svgPrefix}_face_${idx}_se`}>
+											<path d={buildFrontFaceClipPath(prism, "se")} />
+										</clipPath>
+										<clipPath id={`${svgPrefix}_face_${idx}_sw`}>
+											<path d={buildFrontFaceClipPath(prism, "sw")} />
+										</clipPath>
+									</g>
+								);
+							})}
 						</defs>
 
 						{/* Themed Risograph paper ground */}
@@ -2575,9 +2743,9 @@ function AxonMapCanvas({
 								mask={`url(#${gridMaskId})`}
 							/>
 
-							{/* Ground-plane directional & sync pipes */}
+							{/* All pipes rendered behind prisms so rear-face (nw / ne) entries tuck naturally behind perspective */}
 							<g className="axon-pipes-layer">
-								{regularPipes.map((pipe) => renderPipe(pipe))}
+								{spec.pipes.map((pipe) => renderPipe(pipe))}
 							</g>
 
 							{/* Isometric prism nodes sorted back-to-front */}
@@ -2637,12 +2805,7 @@ function AxonMapCanvas({
 								})}
 							</g>
 
-							{/* Elevated curved redirect arcs rendered above prisms */}
-							<g className="axon-redirects-layer">
-								{redirectPipes.map((pipe) => renderPipe(pipe))}
-							</g>
-
-							{/* Dedicated foreground port sockets & arrival chevrons (never occluded behind blocks) */}
+							{/* Dedicated foreground visible front-face (se / sw) exits & origin port sockets */}
 							<g className="axon-ports-layer">
 								{spec.pipes.map((pipe) => renderPipePorts(pipe))}
 							</g>
@@ -2665,6 +2828,13 @@ function AxonMapCanvas({
 								? "true"
 								: "false"
 						}
+						style={
+							dockMeasuredHeight
+								? ({
+										"--axon-dock-height": `${dockMeasuredHeight}px`,
+									} as CSSProperties)
+								: undefined
+						}
 						aria-live="polite"
 						aria-label={
 							inspectedNode
@@ -2672,68 +2842,75 @@ function AxonMapCanvas({
 								: "Node inspector"
 						}
 					>
-						{inspectedNode && inspectedPalette ? (
-							<div className="axon-inspector-row">
-								<div className="axon-inspector-main">
-									<div className="axon-inspector-head">
-										<div className="axon-inspector-title-group">
-											<span
-												className="axon-inspector-swatch"
-												style={{ backgroundColor: inspectedPalette.top }}
-												aria-hidden="true"
-											/>
-											<h4 className="axon-inspector-title">
-												{inspectedNode.title}
-											</h4>
-											{inspectedNode.badge ? (
-												<span className="axon-inspector-badge">
-													{inspectedNode.badge}
-												</span>
+						<div ref={dockInnerRef} className="axon-inspector-inner">
+							<div
+								key={inspectedNode ? inspectedNode.id : "idle"}
+								className="axon-inspector-content"
+							>
+								{inspectedNode && inspectedPalette ? (
+									<div className="axon-inspector-row">
+										<div className="axon-inspector-main">
+											<div className="axon-inspector-head">
+												<div className="axon-inspector-title-group">
+													<span
+														className="axon-inspector-swatch"
+														style={{ backgroundColor: inspectedPalette.top }}
+														aria-hidden="true"
+													/>
+													<h4 className="axon-inspector-title">
+														{inspectedNode.title}
+													</h4>
+													{inspectedNode.badge ? (
+														<span className="axon-inspector-badge">
+															{inspectedNode.badge}
+														</span>
+													) : null}
+												</div>
+												{selectedNodeId === inspectedNode.id ? (
+													<button
+														type="button"
+														className="axon-inspector-close"
+														aria-label="Clear focused node"
+														onClick={handleZoomReset}
+													>
+														<CloseIcon />
+													</button>
+												) : null}
+											</div>
+
+											{inspectedNode.details ? (
+												<p className="axon-inspector-details">
+													{inspectedNode.details}
+												</p>
+											) : inspectedNode.subtitle ? (
+												<p className="axon-inspector-details">
+													{inspectedNode.subtitle}
+												</p>
 											) : null}
 										</div>
-										{selectedNodeId === inspectedNode.id ? (
-											<button
-												type="button"
-												className="axon-inspector-close"
-												aria-label="Clear focused node"
-												onClick={handleZoomReset}
-											>
-												<CloseIcon />
-											</button>
+
+										{inspectedNode.metrics &&
+										Object.keys(inspectedNode.metrics).length > 0 ? (
+											<dl className="axon-inspector-metrics">
+												{Object.entries(inspectedNode.metrics).map(([k, v]) => (
+													<div key={k} className="axon-inspector-metric">
+														<dt>{k}</dt>
+														<dd>{v}</dd>
+													</div>
+												))}
+											</dl>
 										) : null}
 									</div>
-
-									{inspectedNode.details ? (
-										<p className="axon-inspector-details">
-											{inspectedNode.details}
-										</p>
-									) : inspectedNode.subtitle ? (
-										<p className="axon-inspector-details">
-											{inspectedNode.subtitle}
-										</p>
-									) : null}
-								</div>
-
-								{inspectedNode.metrics &&
-								Object.keys(inspectedNode.metrics).length > 0 ? (
-									<dl className="axon-inspector-metrics">
-										{Object.entries(inspectedNode.metrics).map(([k, v]) => (
-											<div key={k} className="axon-inspector-metric">
-												<dt>{k}</dt>
-												<dd>{v}</dd>
-											</div>
-										))}
-									</dl>
-								) : null}
+								) : (
+									<p className="axon-inspector-prompt">
+										<InspectIcon />
+										<span>
+											Hover or click any block to inspect node details and metrics
+										</span>
+									</p>
+								)}
 							</div>
-						) : (
-							<p className="axon-inspector-prompt">
-								<InspectIcon />
-								<span>
-									Hover or click any block to inspect node details and metrics
-								</span>
-							</p>
-						)}
+						</div>
 					</aside>
 				) : null}
 			</div>

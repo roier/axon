@@ -654,29 +654,62 @@
 	animation: none;
 }
 
-.axon-pipe-arrow {
-	opacity: 1;
-}
-
-.axon-pipe-arrow[data-pipe-connecting="true"] {
-	animation: axonArrowArrive var(--axon-connect-duration, 520ms) var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1)) both;
-}
-
 .axon-udp-static-dot[data-reduced-fallback="true"] {
 	display: none;
 }
 
-/* Dedicated Docked Node Inspector Bar (strictly outside .axon-viewport, 0 CLS) */
+/* Dedicated Docked Node Inspector Bar (strictly outside .axon-viewport, 0 CLS on desktop + smooth animated height on mobile) */
 
 .axon-inspector-dock {
 	position: relative;
 	width: 100%;
+	height: var(--axon-dock-height, auto);
 	min-height: 70px;
-	padding: 10px 14px;
 	background-color: var(--axon-surface);
 	border-top: 1px solid var(--axon-header-border, rgba(30, 18, 13, 0.14));
+	overflow: hidden;
+	transition: height 240ms var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.axon-inspector-inner {
+	width: 100%;
+	min-height: 70px;
+	padding: 10px 14px;
 	display: flex;
 	align-items: center;
+}
+
+.axon-inspector-content {
+	width: 100%;
+	min-width: 0;
+	animation: axonInspectorFade 180ms var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+
+@media (min-width: 640px) {
+	.axon-inspector-dock {
+		height: 88px;
+	}
+
+	.axon-inspector-inner {
+		height: 88px;
+		min-height: 88px;
+		padding: 10px 14px;
+	}
+
+	.axon-inspector-title-group {
+		flex-wrap: nowrap;
+	}
+
+	.axon-inspector-title {
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.axon-inspector-metrics {
+		max-height: 64px;
+		overflow: hidden;
+	}
 }
 
 .axon-inspector-row {
@@ -1017,9 +1050,8 @@
 	}
 }
 
-@keyframes axonArrowArrive {
-	0%,
-	64% {
+@keyframes axonInspectorFade {
+	0% {
 		opacity: 0;
 	}
 	100% {
@@ -1134,7 +1166,9 @@
 		background-color: var(--axon-ink);
 		color: var(--axon-accent-contrast);
 	}
+}
 
+@media (max-width: 639px) {
 	.axon-inspector-row {
 		flex-direction: column;
 		align-items: flex-start;
@@ -1159,7 +1193,8 @@
 .axon-root[data-motion="off"] .axon-face,
 .axon-root[data-motion="off"] .axon-pipe-group,
 .axon-root[data-motion="off"] .axon-pipe-guide,
-.axon-root[data-motion="off"] .axon-pipe-stream {
+.axon-root[data-motion="off"] .axon-pipe-stream,
+.axon-root[data-motion="off"] .axon-inspector-dock {
 	transition: none;
 }
 
@@ -1170,7 +1205,7 @@
 .axon-root[data-motion="off"] .axon-pipe-track,
 .axon-root[data-motion="off"] .axon-pipe-connect-stroke,
 .axon-root[data-motion="off"] .axon-pipe-stream,
-.axon-root[data-motion="off"] .axon-pipe-arrow,
+.axon-root[data-motion="off"] .axon-inspector-content,
 .axon-root[data-motion="off"] .axon-narrative-body {
 	animation: none;
 }
@@ -1202,7 +1237,8 @@
 	.axon-face,
 	.axon-pipe-group,
 	.axon-pipe-guide,
-	.axon-pipe-stream {
+	.axon-pipe-stream,
+	.axon-inspector-dock {
 		transition: none;
 	}
 
@@ -1213,7 +1249,7 @@
 	.axon-pipe-track,
 	.axon-pipe-connect-stroke,
 	.axon-pipe-stream,
-	.axon-pipe-arrow,
+	.axon-inspector-content,
 	.axon-narrative-body {
 		animation: none;
 	}

@@ -4,6 +4,20 @@ All notable changes to **@roier/axon** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] — 2026-12-02
+
+### Fixed
+- **Dead-Center Visible Front-Face Origin Ports (`src/geometry.ts`, `src/AxonMap.tsx`)**:
+  - Updated `computeCubePorts()` and `getVisiblePortSockets()` to compute the exact geometric center (`50%` horizontal, `50%` vertical) of all 4 vertical side faces (`nw`, `ne`, `se`, `sw`) across every architectural shape (`cube`, `cylinder`, `stack` middle wafer, `shard` middle slice, and `cluster` base plinth).
+  - Mounted the circular origin port dot strictly at the dead-center of visible front faces (`se` / `sw`) in `.axon-ports-layer`, paired with per-node front-wall `<clipPath>` overlays and crisp paper casings so outgoing pipes emerge cleanly from the center of color-matched front walls.
+- **Arrow-Free Incoming Pipes & Natural Rear-Face Perspective Occlusion**:
+  - Removed all incoming arrowheads/chevrons (`.axon-pipe-arrow`) across every pipe type.
+  - Pipes entering or exiting rear faces (`nw` / `ne`) route directly to the exact rear face center behind the top plane with zero floating rim dots or arrows, naturally tucking behind the isometric prism silhouette.
+- **Face-Center Routing for UDP / Packet & Curved Redirect Pipes**:
+  - Updated `selectPipePorts()` and `computePipeRoute()` so `udp` / `packet` spheres and `kind: "redirect"` arcs anchor strictly to exact face centers (`nw | ne | se | sw`) — never sharp diamond corners — while preserving zero-collision pipe label placement.
+- **Zero-CLS + Smoothly Animated Inspector Dock (`src/AxonMap.tsx`, `src/axon.css`)**:
+  - Locked `.axon-inspector-dock` to a consistent `88px` height on desktop (`>= 640px`) for `0.000` CLS across all node hover/click transitions, with a `ResizeObserver`-measured smooth height transition (`240ms cubic-bezier(0.16, 1, 0.3, 1)`) on narrow viewports and subtle content opacity fades respecting `prefers-reduced-motion: reduce`.
+
 ## [1.3.0] — 2026-12-02
 
 ### Added

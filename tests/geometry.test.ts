@@ -10,7 +10,6 @@ import {
 	computePipeRoute,
 	computePrismGeometry,
 	getVisiblePortSockets,
-	headlessMigrationSpec,
 	isoPipePoints,
 	isoRoundedPath,
 	projectIso,
@@ -132,31 +131,46 @@ describe("isometric projection & geometry", () => {
 		});
 	});
 
-	it("anchors redirect arcs to outer cube rim shoulders (never top-face center)", () => {
-		const prisms = new Map<string, PrismGeometry>();
-		for (const node of headlessMigrationSpec.nodes) {
-			prisms.set(node.id, computePrismGeometry(node));
-		}
-		const allPrisms = [...prisms.values()];
+	it("anchors redirect and UDP pipes to exact face centers (never sharp diamond corners)", () => {
+		for (const example of AXON_EXAMPLES) {
+			const prisms = new Map<string, PrismGeometry>();
+			for (const node of example.spec.nodes) {
+				prisms.set(node.id, computePrismGeometry(node));
+			}
+			const allPrisms = [...prisms.values()];
 
-		const redirects = headlessMigrationSpec.pipes.filter(
-			(p) => p.kind === "redirect",
-		);
-		expect(redirects.length).toBeGreaterThan(0);
-
-		for (const pipe of redirects) {
-			const from = prisms.get(pipe.from)!;
-			const to = prisms.get(pipe.to)!;
-			const route = computePipeRoute(pipe, from, to, allPrisms);
-
-			// Endpoints must sit on the outer rim, never near center title
-			expect(Math.abs(route.start.x - from.center.x)).toBeGreaterThanOrEqual(
-				from.w * 0.5,
+			const targetPipes = example.spec.pipes.filter(
+				(p) =>
+					p.kind === "redirect" ||
+					p.transport === "udp" ||
+					p.transport === "packet",
 			);
-			expect(Math.abs(route.end.x - to.center.x)).toBeGreaterThanOrEqual(
-				to.w * 0.5,
-			);
-			expect(Number.isFinite(route.endAngleDeg)).toBe(true);
+			expect(targetPipes.length).toBeGreaterThan(0);
+
+			for (const pipe of targetPipes) {
+				const from = prisms.get(pipe.from)!;
+				const to = prisms.get(pipe.to)!;
+				const route = computePipeRoute(pipe, from, to, allPrisms);
+				const fromSockets = getVisiblePortSockets(from);
+				const toSockets = getVisiblePortSockets(to);
+
+				// Socket sides must be exact side faces (never "rim" or diamond corners)
+				expect(["nw", "ne", "se", "sw"]).toContain(route.startSocket.side);
+				expect(["nw", "ne", "se", "sw"]).toContain(route.endSocket.side);
+				expect(route.start).toEqual(
+					fromSockets[route.startSocket.side as keyof typeof fromSockets],
+				);
+				expect(route.end).toEqual(
+					toSockets[route.endSocket.side as keyof typeof toSockets],
+				);
+
+				// Never snap to sharp East/West diamond corners (cx ± w, cy)
+				expect(Math.abs(route.start.x - from.center.x)).toBeLessThan(
+					from.w * 0.95,
+				);
+				expect(Math.abs(route.end.x - to.center.x)).toBeLessThan(to.w * 0.95);
+				expect(Number.isFinite(route.endAngleDeg)).toBe(true);
+			}
 		}
 	});
 
@@ -226,7 +240,117 @@ describe("isometric projection & geometry", () => {
 		}
 	});
 
-	it("computes visible unoccluded surface port sockets across all 5 architectural shapes", () => {
+	it("computes exact geometric face-center port sockets across all 5 architectural shapes", () => {
+		// 1. Cube: dead-center horizontally (50%) and vertically (50%) on each wall
+		const cube = computePrismGeometry({
+			id: "n-cube",
+			title: "Cube",
+			palette: "cobalt",
+			shape: "cube",
+			width: 80,
+			height: 30,
+			x: 1,
+			y: 0,
+		});
+		const cubeSockets = getVisiblePortSockets(cube);
+		// se face: top edge mid = (cx+40, cy+20), bottom edge mid = (cx+40, cy+50) -> center = (cx+40, cy+35)
+		expect(cubeSockets.se).toEqual({
+			x: cube.center.x + 40,
+			y: cube.center.y + 20 + 15,
+		});
+		expect(cubeSockets.sw).toEqual({
+			x: cube.center.x - 40,
+			y: cube.center.y + 20 + 15,
+		});
+		// Rear faces (nw, ne): exact center of back wall (tucked behind top diamond)
+		expect(cubeSockets.nw).toEqual({
+			x: cube.center.x - 40,
+			y: cube.center.y - 20 + 15,
+		});
+		expect(cubeSockets.ne).toEqual({
+			x: cube.center.x + 40,
+			y: cube.center.y - 20 + 15,
+		});
+
+		// 2. Cylinder: mid-height along curved wall
+		const cyl = computePrismGeometry({
+			id: "n-cyl",
+			title: "Cylinder",
+			palette: "emerald",
+			shape: "cylinder",
+			width: 80,
+			height: 32,
+			x: 1,
+			y: 0,
+		});
+		const cylSockets = getVisiblePortSockets(cyl);
+		const cylRx = 80 * 0.88;
+		const cylRy = 40 * 0.88;
+		expect(cylSockets.se.y).toBeCloseTo(
+			cyl.center.y + cylRy * Math.SQRT1_2 + cyl.visualHeight * 0.5,
+			1,
+		);
+		expect(cylSockets.nw.y).toBeCloseTo(
+			cyl.center.y - cylRy * Math.SQRT1_2 + cyl.visualHeight * 0.5,
+			1,
+		);
+		expect(cylSockets.se.x).toBeCloseTo(cyl.center.x + cylRx * Math.SQRT1_2, 1);
+
+		// 3. Stack (count=3): exact middle wafer (tier 1) face center
+		const stack = computePrismGeometry({
+			id: "n-stack",
+			title: "Stack",
+			palette: "plum",
+			shape: "stack",
+			count: 3,
+			width: 80,
+			height: 34,
+			x: 1,
+			y: 0,
+		});
+		const stackSockets = getVisiblePortSockets(stack);
+		// count=3 -> slabH=12, slabGap=6, midTierIdx=1 -> midH = 18 + 6 = 24
+		expect(stackSockets.se).toEqual({
+			x: stack.center.x + 40,
+			y: stack.center.y + 20 + 24,
+		});
+
+		// 4. Shard (count=3): exact middle shard face center
+		const shard = computePrismGeometry({
+			id: "n-shard",
+			title: "Shard",
+			palette: "amber",
+			shape: "shard",
+			count: 3,
+			width: 80,
+			height: 34,
+			x: 1,
+			y: 0,
+		});
+		const shardSockets = getVisiblePortSockets(shard);
+		expect(shardSockets.sw).toEqual({
+			x: shard.center.x - 40,
+			y: shard.center.y + 20 + shard.visualHeight * 0.5,
+		});
+
+		// 5. Cluster: base plinth front face center
+		const cluster = computePrismGeometry({
+			id: "n-cluster",
+			title: "Cluster",
+			palette: "vermilion",
+			shape: "cluster",
+			count: 3,
+			width: 80,
+			height: 32,
+			x: 1,
+			y: 0,
+		});
+		const clusterSockets = getVisiblePortSockets(cluster);
+		expect(clusterSockets.se).toEqual({
+			x: cluster.center.x + 40,
+			y: cluster.center.y + 20 + cluster.visualHeight * 0.5,
+		});
+
 		const shapes: AxonNodeShape[] = [
 			"cube",
 			"cylinder",
@@ -234,10 +358,9 @@ describe("isometric projection & geometry", () => {
 			"shard",
 			"cluster",
 		];
-
 		for (const shape of shapes) {
 			const prism = computePrismGeometry({
-				id: `n-${shape}`,
+				id: `shape-${shape}`,
 				title: shape,
 				palette: "cobalt",
 				shape,
@@ -246,18 +369,17 @@ describe("isometric projection & geometry", () => {
 				y: 0,
 			});
 			const sockets = getVisiblePortSockets(prism);
-
-			// Back-facing sockets (nw, ne) sit strictly on the visible top-rim edge (y < center.y), never behind the block
-			expect(sockets.nw.y).toBeLessThan(prism.center.y);
-			expect(sockets.ne.y).toBeLessThan(prism.center.y);
 			expect(sockets.nw.x).toBeLessThan(prism.center.x);
 			expect(sockets.ne.x).toBeGreaterThan(prism.center.x);
-
-			// Front-facing sockets (se, sw) sit on the visible lower-wall rim (y > center.y + d * 0.4)
-			expect(sockets.se.y).toBeGreaterThan(prism.center.y + prism.d * 0.4);
-			expect(sockets.sw.y).toBeGreaterThan(prism.center.y + prism.d * 0.4);
 			expect(sockets.se.x).toBeGreaterThan(prism.center.x);
 			expect(sockets.sw.x).toBeLessThan(prism.center.x);
+			// Front faces sit strictly inside the visible wall vertical span (not on the bottom edge)
+			const frontTopY =
+				shape === "cylinder"
+					? prism.center.y + prism.d * 0.88 * Math.SQRT1_2
+					: prism.center.y + prism.d * 0.5;
+			expect(sockets.se.y).toBeGreaterThan(frontTopY);
+			expect(sockets.se.y).toBeLessThan(frontTopY + prism.visualHeight - 2);
 		}
 
 		// Verify route startSocket / endSocket align with pipe endpoints
