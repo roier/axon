@@ -53,6 +53,7 @@ import type {
 	AxonPipe,
 	AxonSoundEvent,
 	AxonSpec,
+	AxonStage,
 	AxonTheme,
 	RisographPalette,
 } from "./types.js";
@@ -751,6 +752,7 @@ function RisographPrism({
 	destroyEffect,
 	enterDelayMs,
 	interactive,
+	hasTopPacketPad,
 	shadowFilterId,
 	shadowActiveFilterId,
 	legacyHatchPatternId,
@@ -770,6 +772,7 @@ function RisographPrism({
 	destroyEffect: AxonDestroyEffect;
 	enterDelayMs: number;
 	interactive: boolean;
+	hasTopPacketPad: boolean;
 	shadowFilterId: string;
 	shadowActiveFilterId: string;
 	legacyHatchPatternId: string;
@@ -797,7 +800,12 @@ function RisographPrism({
 		shape === "cylinder"
 			? cy - d * 0.88 - 16
 			: cy - d - topLift - 16;
-	const titleY = shape === "cluster" ? cy + d * 0.44 : cy + 4;
+	const titleY =
+		shape === "cluster"
+			? cy + d * 0.44
+			: hasTopPacketPad
+				? cy + 13
+				: cy + 4;
 	const subtitleY =
 		shape === "cylinder"
 			? cy + d * 0.88 + visualHeight + 18
@@ -814,6 +822,9 @@ function RisographPrism({
 	]
 		.filter(Boolean)
 		.join(" ");
+	const enterClasses = entering
+		? "axon-node-enter axon-node--entering"
+		: undefined;
 
 	const ghostBaseY = cy + visualHeight;
 	const ghostDiamond = `M ${cx} ${ghostBaseY - d} L ${cx + w} ${ghostBaseY} L ${cx} ${ghostBaseY + d} L ${cx - w} ${ghostBaseY} Z`;
@@ -975,8 +986,9 @@ function RisographPrism({
 			data-status={status}
 			data-node-id={node.id}
 			data-shape={shape}
+			data-entering={entering ? "true" : undefined}
 		>
-			<g className={entering ? "axon-node-enter" : undefined} style={enterStyle}>
+			<g className={enterClasses} style={enterStyle}>
 				<g
 					className={interactive ? "axon-node-interactive" : undefined}
 					role={interactive ? "button" : undefined}
@@ -1101,6 +1113,57 @@ function RisographPrism({
 	);
 }
 
+interface StageTransitionState {
+	spec: AxonSpec;
+	stageId: string;
+	statuses: Map<string, AxonNodeStatus>;
+	activePipes: Set<string>;
+	enteringNodeIds: Set<string>;
+	deprecatingNodeIds: Set<string>;
+	destroyingNodes: Map<string, { seq: number; palette: RisographPalette }>;
+	connectingPipeIds: Set<string>;
+	pipeConnectSeq: Record<string, number>;
+	destroySeq: number;
+	transitionId: number;
+}
+
+function computeStatusMap(
+	nodes: AxonNode[],
+	stage: AxonStage,
+): Map<string, AxonNodeStatus> {
+	const map = new Map<string, AxonNodeStatus>();
+	for (const node of nodes) {
+		map.set(node.id, getNodeStatus(stage, node.id));
+	}
+	return map;
+}
+
+function createInitialTransitionState(
+	spec: AxonSpec,
+	stage: AxonStage,
+	animationEnabled: boolean,
+): StageTransitionState {
+	const initialSeq: Record<string, number> = {};
+	for (const id of stage.activePipes) {
+		initialSeq[id] = 1;
+	}
+	return {
+		spec,
+		stageId: stage.id,
+		statuses: computeStatusMap(spec.nodes, stage),
+		activePipes: new Set(stage.activePipes),
+		enteringNodeIds: new Set(),
+		deprecatingNodeIds: new Set(),
+		destroyingNodes: new Map(),
+		connectingPipeIds: animationEnabled
+			? new Set(stage.activePipes)
+			: new Set(),
+		pipeConnectSeq: initialSeq,
+		destroySeq: 0,
+		transitionId: 0,
+	};
+}
+
 function AxonMapCanvas({
 	spec,
 	initialStage,
@@ -1154,19 +1217,91 @@ function AxonMapCanvas({
 
 	const currentStage = spec.stages[stageIndex] ?? spec.stages[0];
 
-	// Track node lifecycle transitions across stages: drop-in, active->legacy settle, and visible->destroyed shatter
-	const prevNodeStatusRef = useRef<Map<string, AxonNodeStatus> | null>(null);
-	const prevStageIdRef = useRef<string>(currentStage.id);
-	const [enteringNodeIds, setEnteringNodeIds] = useState<Set<string>>(
-		() => new Set(),
+	// Compute node & pipe lifecycle transitions SYNCHRONOUSLY during render
+	// (eliminates any post-paint 1-frame opacity: 1 -> 0 flicker on backward reassembly e.g. Stage 4 -> Stage 3)
+	const [transition, setTransition] = useState<StageTransitionState>(() =>
+		createInitialTransitionState(spec, currentStage, resolvedAnimation.enabled),
 	);
-	const [deprecatingNodeIds, setDeprecatingNodeIds] = useState<Set<string>>(
-		() => new Set(),
-	);
-	const [destroyingNodes, setDestroyingNodes] = useState<
-		Map<string, { seq: number; palette: RisographPalette }>
-	>(() => new Map());
-	const destroySeqRef = useRef<number>(0);
+
+	let activeTransition = transition;
+	if (transition.spec !== spec) {
+		activeTransition = createInitialTransitionState(
+			spec,
+			currentStage,
+			resolvedAnimation.enabled,
+		);
+		setTransition(activeTransition);
+	} else if (transition.stageId !== currentStage.id) {
+		const nextStatuses = computeStatusMap(spec.nodes, currentStage);
+		const nextActivePipes = new Set(currentStage.activePipes);
+		const newlyEntered = new Set<string>();
+		const newlyDeprecating = new Set<string>();
+		const newlyDestroying = new Map<
+			string,
+			{ seq: number; palette: RisographPalette }
+		>();
+		let nextDestroySeq = transition.destroySeq;
+
+		for (const node of spec.nodes) {
+			const prevStatus = transition.statuses.get(node.id) ?? "hidden";
+			const nextStatus = nextStatuses.get(node.id) ?? "hidden";
+
+			if (!isLiveStatus(prevStatus) && isLiveStatus(nextStatus)) {
+				newlyEntered.add(node.id);
+			}
+			if (
+				(prevStatus === "active" || prevStatus === "danger") &&
+				nextStatus === "legacy"
+			) {
+				newlyDeprecating.add(node.id);
+			}
+			if (
+				resolvedAnimation.enabled &&
+				isLiveStatus(prevStatus) &&
+				nextStatus === "destroyed"
+			) {
+				nextDestroySeq += 1;
+				newlyDestroying.set(node.id, {
+					seq: nextDestroySeq,
+					palette: resolveEffectivePalette(node, prevStatus, spec.palettes),
+				});
+			}
+		}
+
+		const newlyConnected = new Set<string>();
+		const nextPipeConnectSeq = { ...transition.pipeConnectSeq };
+		if (resolvedAnimation.enabled) {
+			for (const id of nextActivePipes) {
+				if (!transition.activePipes.has(id)) {
+					newlyConnected.add(id);
+					nextPipeConnectSeq[id] = (nextPipeConnectSeq[id] ?? 0) + 1;
+				}
+			}
+		}
+
+		activeTransition = {
+			spec,
+			stageId: currentStage.id,
+			statuses: nextStatuses,
+			activePipes: nextActivePipes,
+			enteringNodeIds: newlyEntered,
+			deprecatingNodeIds: newlyDeprecating,
+			destroyingNodes: newlyDestroying,
+			connectingPipeIds: newlyConnected,
+			pipeConnectSeq: nextPipeConnectSeq,
+			destroySeq: nextDestroySeq,
+			transitionId: transition.transitionId + 1,
+		};
+		setTransition(activeTransition);
+	}
+
+	const {
+		enteringNodeIds,
+		deprecatingNodeIds,
+		destroyingNodes,
+		connectingPipeIds,
+		pipeConnectSeq,
+	} = activeTransition;
 
 	const visibleNodeSet = useMemo(() => {
 		const set = new Set<string>(currentStage.activeNodes);
@@ -1176,160 +1311,102 @@ function AxonMapCanvas({
 		return set;
 	}, [currentStage]);
 
-	useEffect(() => {
-		const nextStatuses = new Map<string, AxonNodeStatus>();
-		for (const node of spec.nodes) {
-			nextStatuses.set(node.id, getNodeStatus(currentStage, node.id));
-		}
-
-		if (prevNodeStatusRef.current === null) {
-			prevNodeStatusRef.current = nextStatuses;
-			prevStageIdRef.current = currentStage.id;
-			return;
-		}
-
-		if (prevStageIdRef.current !== currentStage.id) {
-			const prevStatuses = prevNodeStatusRef.current;
-			const newlyEntered = new Set<string>();
-			const newlyDeprecating = new Set<string>();
-			const newlyDestroying = new Map<
-				string,
-				{ seq: number; palette: RisographPalette }
-			>();
-
-			for (const node of spec.nodes) {
-				const prevStatus = prevStatuses.get(node.id) ?? "hidden";
-				const nextStatus = nextStatuses.get(node.id) ?? "hidden";
-
-				if (!isLiveStatus(prevStatus) && isLiveStatus(nextStatus)) {
-					newlyEntered.add(node.id);
-				}
-				if (
-					(prevStatus === "active" || prevStatus === "danger") &&
-					nextStatus === "legacy"
-				) {
-					newlyDeprecating.add(node.id);
-				}
-				if (
-					resolvedAnimation.enabled &&
-					isLiveStatus(prevStatus) &&
-					nextStatus === "destroyed"
-				) {
-					destroySeqRef.current += 1;
-					newlyDestroying.set(node.id, {
-						seq: destroySeqRef.current,
-						palette: resolveEffectivePalette(node, prevStatus, spec.palettes),
-					});
-				}
-			}
-
-			setEnteringNodeIds(newlyEntered);
-			setDeprecatingNodeIds(newlyDeprecating);
-			setDestroyingNodes(newlyDestroying);
-
-			prevNodeStatusRef.current = nextStatuses;
-			prevStageIdRef.current = currentStage.id;
-
-			const timers: number[] = [];
-			if (newlyDeprecating.size > 0) {
-				timers.push(
-					window.setTimeout(() => {
-						setDeprecatingNodeIds(new Set());
-					}, 520),
-				);
-			}
-			if (newlyDestroying.size > 0) {
-				timers.push(
-					window.setTimeout(
-						() => {
-							setDestroyingNodes(new Map());
-						},
-						Math.max(260, resolvedAnimation.destroyDurationMs + 100),
-					),
-				);
-			}
-			if (timers.length > 0) {
-				return () => {
-					for (const t of timers) window.clearTimeout(t);
-				};
-			}
-		}
-		return undefined;
-	}, [
-		currentStage,
-		resolvedAnimation.destroyDurationMs,
-		resolvedAnimation.enabled,
-		spec.nodes,
-		spec.palettes,
-	]);
-
 	const activePipeSet = useMemo(
 		() => new Set(currentStage.activePipes),
 		[currentStage.activePipes],
 	);
 
-	// Track pipes transitioning inactive -> active (plus initial mount) for directional draw-in
-	const prevActivePipesRef = useRef<Set<string> | null>(null);
-	const [connectingPipeIds, setConnectingPipeIds] = useState<Set<string>>(
-		() =>
-			resolvedAnimation.enabled
-				? new Set(currentStage.activePipes)
-				: new Set(),
-	);
-	const [pipeConnectSeq, setPipeConnectSeq] = useState<Record<string, number>>(
-		() => {
-			const initial: Record<string, number> = {};
-			for (const id of currentStage.activePipes) {
-				initial[id] = 1;
+	// Track nodes that currently host an active top-face UDP launch/landing pad
+	// so their top-face title shifts slightly below topCenter for 100% legibility.
+	const topPacketPadNodeIds = useMemo(() => {
+		const set = new Set<string>();
+		for (const pipe of spec.pipes) {
+			if (!activePipeSet.has(pipe.id)) continue;
+			if (isPacketTransport(pipe.transport)) {
+				set.add(pipe.from);
+				set.add(pipe.to);
 			}
-			return initial;
-		},
-	);
+		}
+		return set;
+	}, [activePipeSet, spec.pipes]);
 
+	// Schedule post-animation cleanup timers (only clears ephemeral FX flags, never initiates animations)
 	useEffect(() => {
+		const tid = activeTransition.transitionId;
 		if (!resolvedAnimation.enabled) {
-			prevActivePipesRef.current = new Set(activePipeSet);
-			setConnectingPipeIds(new Set());
-			return;
-		}
-
-		const clearDelayMs = Math.max(240, resolvedAnimation.connectDurationMs + 140);
-
-		if (prevActivePipesRef.current === null) {
-			prevActivePipesRef.current = new Set(activePipeSet);
-			const timer = window.setTimeout(() => {
-				setConnectingPipeIds(new Set());
-			}, clearDelayMs);
-			return () => window.clearTimeout(timer);
-		}
-
-		const newlyConnected = new Set<string>();
-		for (const id of activePipeSet) {
-			if (!prevActivePipesRef.current.has(id)) {
-				newlyConnected.add(id);
+			if (
+				activeTransition.connectingPipeIds.size > 0 ||
+				activeTransition.deprecatingNodeIds.size > 0 ||
+				activeTransition.destroyingNodes.size > 0
+			) {
+				setTransition((prev) =>
+					prev.transitionId === tid
+						? {
+								...prev,
+								connectingPipeIds: new Set(),
+								deprecatingNodeIds: new Set(),
+								destroyingNodes: new Map(),
+							}
+						: prev,
+				);
 			}
+			return undefined;
 		}
-		prevActivePipesRef.current = new Set(activePipeSet);
 
-		if (newlyConnected.size > 0) {
-			setPipeConnectSeq((prev) => {
-				const next = { ...prev };
-				for (const id of newlyConnected) {
-					next[id] = (next[id] ?? 0) + 1;
-				}
-				return next;
-			});
-			setConnectingPipeIds(newlyConnected);
-			const timer = window.setTimeout(() => {
-				setConnectingPipeIds(new Set());
-			}, clearDelayMs);
-			return () => window.clearTimeout(timer);
+		const timers: number[] = [];
+		if (activeTransition.deprecatingNodeIds.size > 0) {
+			timers.push(
+				window.setTimeout(() => {
+					setTransition((prev) =>
+						prev.transitionId === tid
+							? { ...prev, deprecatingNodeIds: new Set() }
+							: prev,
+					);
+				}, 520),
+			);
 		}
-		setConnectingPipeIds(new Set());
+		if (activeTransition.destroyingNodes.size > 0) {
+			timers.push(
+				window.setTimeout(
+					() => {
+						setTransition((prev) =>
+							prev.transitionId === tid
+								? { ...prev, destroyingNodes: new Map() }
+								: prev,
+						);
+					},
+					Math.max(260, resolvedAnimation.destroyDurationMs + 100),
+				),
+			);
+		}
+		if (activeTransition.connectingPipeIds.size > 0) {
+			timers.push(
+				window.setTimeout(
+					() => {
+						setTransition((prev) =>
+							prev.transitionId === tid
+								? { ...prev, connectingPipeIds: new Set() }
+								: prev,
+						);
+					},
+					Math.max(240, resolvedAnimation.connectDurationMs + 140),
+				),
+			);
+		}
+
+		if (timers.length > 0) {
+			return () => {
+				for (const t of timers) window.clearTimeout(t);
+			};
+		}
 		return undefined;
 	}, [
-		activePipeSet,
+		activeTransition.connectingPipeIds.size,
+		activeTransition.deprecatingNodeIds.size,
+		activeTransition.destroyingNodes.size,
+		activeTransition.transitionId,
 		resolvedAnimation.connectDurationMs,
+		resolvedAnimation.destroyDurationMs,
 		resolvedAnimation.enabled,
 	]);
 
@@ -2027,6 +2104,9 @@ function AxonMapCanvas({
 	};
 
 	const renderPipe = (pipe: AxonPipe) => {
+		// Overhead UDP/packet pipes render in foreground .axon-packets-layer (topCenter -> topCenter)
+		if (isPacketTransport(pipe.transport)) return null;
+
 		const fromPrism = prismMap.get(pipe.from);
 		const route = pipeRoutes.get(pipe.id);
 		if (!fromPrism || !route) return null;
@@ -2040,7 +2120,6 @@ function AxonMapCanvas({
 
 		const fromPalette = resolvePalette(fromPrism.node.palette, spec.palettes);
 		const strokeColor = resolvePipeColor(pipe, fromPalette, resolvedTheme.name);
-		const isPacket = isPacketTransport(pipe.transport);
 		const isAnimated =
 			resolvedAnimation.enabled && (pipe.animated ?? true) && isActive;
 		const isConnecting =
@@ -2055,7 +2134,7 @@ function AxonMapCanvas({
 				data-dimmed={isDimmed ? "true" : "false"}
 				data-pipe-id={pipe.id}
 				data-kind={pipe.kind ?? "flow"}
-				data-transport={isPacket ? "udp" : "tcp"}
+				data-transport="tcp"
 				data-pipe-connecting={isConnecting ? "true" : "false"}
 			>
 				{renderPipeGeometryPrimitives(
@@ -2069,16 +2148,90 @@ function AxonMapCanvas({
 					pipe.id,
 					false,
 				)}
+			</g>
+		);
+	};
 
-				{/* Rear-face UDP arrival pulse stays behind prism silhouette */}
-				{!isFrontFaceSide(route.endSocket.side)
-					? renderUdpArrivalPulse(pipe, route, strokeColor, isActive, isAnimated)
-					: null}
+	const renderPacketPipe = (pipe: AxonPipe) => {
+		if (!isPacketTransport(pipe.transport)) return null;
+
+		const fromPrism = prismMap.get(pipe.from);
+		const route = pipeRoutes.get(pipe.id);
+		if (!fromPrism || !route) return null;
+
+		const isActive = activePipeSet.has(pipe.id);
+		const isDimmed =
+			isActive &&
+			spotlightNodeId !== null &&
+			pipe.from !== spotlightNodeId &&
+			pipe.to !== spotlightNodeId;
+
+		const fromPalette = resolvePalette(fromPrism.node.palette, spec.palettes);
+		const strokeColor = resolvePipeColor(pipe, fromPalette, resolvedTheme.name);
+		const sphereColor = pipe.packetColor ?? strokeColor;
+		const isAnimated =
+			resolvedAnimation.enabled && (pipe.animated ?? true) && isActive;
+		const isConnecting =
+			resolvedAnimation.enabled && isActive && connectingPipeIds.has(pipe.id);
+		const connectSeq = pipeConnectSeq[pipe.id] ?? 0;
+
+		return (
+			<g
+				key={`packet-${pipe.id}`}
+				className="axon-pipe-group axon-packet-group"
+				data-visible={isActive ? "true" : "false"}
+				data-dimmed={isDimmed ? "true" : "false"}
+				data-pipe-id={pipe.id}
+				data-kind={pipe.kind ?? "flow"}
+				data-transport="udp"
+				data-pipe-connecting={isConnecting ? "true" : "false"}
+			>
+				{/* Subtle top-face center launch & landing pad rings (low visual weight preserves title legibility) */}
+				<circle
+					className="axon-udp-pad"
+					data-pad-role="launch"
+					cx={route.startSocket.point.x}
+					cy={route.startSocket.point.y}
+					r="3.2"
+					fill="none"
+					stroke={sphereColor}
+					strokeWidth="1.25"
+					strokeOpacity="0.48"
+					aria-hidden="true"
+				/>
+				<circle
+					className="axon-udp-pad"
+					data-pad-role="landing"
+					cx={route.endSocket.point.x}
+					cy={route.endSocket.point.y}
+					r="3.2"
+					fill="none"
+					stroke={sphereColor}
+					strokeWidth="1.25"
+					strokeOpacity="0.48"
+					aria-hidden="true"
+				/>
+
+				{renderPipeGeometryPrimitives(
+					pipe,
+					route,
+					strokeColor,
+					isActive,
+					isAnimated,
+					isConnecting,
+					connectSeq,
+					pipe.id,
+					false,
+				)}
+
+				{renderUdpArrivalPulse(pipe, route, strokeColor, isActive, isAnimated)}
 			</g>
 		);
 	};
 
 	const renderPipePorts = (pipe: AxonPipe) => {
+		if (isPacketTransport(pipe.transport)) return null;
+
 		const fromPrism = prismMap.get(pipe.from);
 		const route = pipeRoutes.get(pipe.id);
 		if (!fromPrism || !route) return null;
@@ -2160,11 +2313,6 @@ function AxonMapCanvas({
 						active={isActive}
 					/>
 				) : null}
-
-				{/* Foreground UDP arrival pulse ring on visible front faces (zero arrows) */}
-				{endIsFront
-					? renderUdpArrivalPulse(pipe, route, strokeColor, isActive, isAnimated)
-					: null}
 			</g>
 		);
 	};
@@ -2555,65 +2703,74 @@ function AxonMapCanvas({
 
 							{/* Isometric prism nodes sorted back-to-front */}
 							<g className="axon-nodes-layer">
-								{sortedNodes.map((node, idx) => {
-									const prism = prismMap.get(node.id);
-									if (!prism) return null;
-									const status = getNodeStatus(currentStage, node.id);
-									const effectivePalette = resolveEffectivePalette(
-										node,
-										status,
-										spec.palettes,
-									);
-									const destroyEntry = destroyingNodes.get(node.id);
+								{(() => {
+									let enteringOrdinal = 0;
+									return sortedNodes.map((node) => {
+										const prism = prismMap.get(node.id);
+										if (!prism) return null;
+										const status = getNodeStatus(currentStage, node.id);
+										const effectivePalette = resolveEffectivePalette(
+											node,
+											status,
+											spec.palettes,
+										);
+										const destroyEntry = destroyingNodes.get(node.id);
+										const isEntering =
+											resolvedAnimation.enabled && enteringNodeIds.has(node.id);
+										const delayIdx = isEntering ? enteringOrdinal++ : 0;
 
-									const isHighlighted =
-										spotlightNodeId === node.id ||
-										(status === "danger" && spotlightNodeId === null);
-									const isDimmed =
-										connectedNodeIds !== null && !connectedNodeIds.has(node.id);
+										const isHighlighted =
+											spotlightNodeId === node.id ||
+											(status === "danger" && spotlightNodeId === null);
+										const isDimmed =
+											connectedNodeIds !== null && !connectedNodeIds.has(node.id);
 
-									return (
-										<RisographPrism
-											key={node.id}
-											prism={prism}
-											palette={effectivePalette}
-											status={status}
-											highlighted={isHighlighted}
-											pinned={selectedNodeId === node.id}
-											dimmed={isDimmed}
-											entering={
-												resolvedAnimation.enabled &&
-												enteringNodeIds.has(node.id)
-											}
-											deprecating={
-												resolvedAnimation.enabled &&
-												deprecatingNodeIds.has(node.id)
-											}
-											destroyingPalette={destroyEntry?.palette ?? null}
-											destroySeq={destroyEntry?.seq ?? 0}
-											destroyEffect={resolvedAnimation.destroyEffect}
-											enterDelayMs={
-												resolvedAnimation.enabled
-													? Math.min(
-															idx * resolvedAnimation.dropStaggerMs,
-															resolvedAnimation.dropStaggerMs * 6,
-														)
-													: 0
-											}
-											interactive={interactive}
-											shadowFilterId={shadowFilterId}
-											shadowActiveFilterId={shadowActiveFilterId}
-											legacyHatchPatternId={legacyHatchPatternId}
-											onHover={handleNodeHover}
-											onSelect={handleNodeSelect}
-										/>
-									);
-								})}
+										return (
+											<RisographPrism
+												key={node.id}
+												prism={prism}
+												palette={effectivePalette}
+												status={status}
+												highlighted={isHighlighted}
+												pinned={selectedNodeId === node.id}
+												dimmed={isDimmed}
+												entering={isEntering}
+												deprecating={
+													resolvedAnimation.enabled &&
+													deprecatingNodeIds.has(node.id)
+												}
+												destroyingPalette={destroyEntry?.palette ?? null}
+												destroySeq={destroyEntry?.seq ?? 0}
+												destroyEffect={resolvedAnimation.destroyEffect}
+												enterDelayMs={
+													isEntering
+														? Math.min(
+																delayIdx * resolvedAnimation.dropStaggerMs,
+																resolvedAnimation.dropStaggerMs * 6,
+															)
+														: 0
+												}
+												interactive={interactive}
+												hasTopPacketPad={topPacketPadNodeIds.has(node.id)}
+												shadowFilterId={shadowFilterId}
+												shadowActiveFilterId={shadowActiveFilterId}
+												legacyHatchPatternId={legacyHatchPatternId}
+												onHover={handleNodeHover}
+												onSelect={handleNodeSelect}
+											/>
+										);
+									});
+								})()}
 							</g>
 
 							{/* Dedicated foreground visible front-face (se / sw) exits & origin port sockets */}
 							<g className="axon-ports-layer">
 								{spec.pipes.map((pipe) => renderPipePorts(pipe))}
+							</g>
+
+							{/* Dedicated foreground overhead UDP/packet trajectories & spheres (topCenter -> topCenter) */}
+							<g className="axon-packets-layer">
+								{spec.pipes.map((pipe) => renderPacketPipe(pipe))}
 							</g>
 
 							{/* Collision-free pipe labels rendered cleanly above routes */}

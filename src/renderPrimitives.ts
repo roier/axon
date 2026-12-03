@@ -8,6 +8,7 @@ import {
 	expandViewBoxForRects,
 	resolvePipeLabelPlacements,
 	resolveViewBox,
+	samplePipeRoute,
 } from "./geometry.js";
 import { resolvePalette } from "./palettes.js";
 import type { ResolvedAxonTheme } from "./themes.js";
@@ -32,7 +33,9 @@ export function isPacketTransport(transport?: AxonPipeTransport): boolean {
 	return transport === "udp" || transport === "packet";
 }
 
-export function isFrontFaceSide(side: AxonPortSide | "rim"): side is "se" | "sw" {
+export function isFrontFaceSide(
+	side: AxonPortSide | "top" | "rim",
+): side is "se" | "sw" {
 	return side === "se" || side === "sw";
 }
 
@@ -306,13 +309,16 @@ export function computeStableViewBox(
 		if (!fromPrism || !toPrism) continue;
 		const r = computePipeRoute(pipe, fromPrism, toPrism, allPrisms);
 		staticRoutes.set(pipe.id, r);
-		if (pipe.kind === "redirect") {
-			extraRects.push({
-				x: r.midPoint.x - 16,
-				y: r.midPoint.y - 16,
-				width: 32,
-				height: 32,
-			});
+		if (pipe.kind === "redirect" || isPacketTransport(pipe.transport)) {
+			for (const t of [0.25, 0.5, 0.75]) {
+				const pt = samplePipeRoute(r, t).point;
+				extraRects.push({
+					x: pt.x - 16,
+					y: pt.y - 16,
+					width: 32,
+					height: 32,
+				});
+			}
 		}
 	}
 	const staticLabels = resolvePipeLabelPlacements(

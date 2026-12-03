@@ -9,6 +9,8 @@ import {
 	computeNodeObstacleRects,
 	computePipeRoute,
 	computePrismGeometry,
+	getFaceNormal,
+	getTopFaceCenter,
 	getVisiblePortSockets,
 	isoPipePoints,
 	isoRoundedPath,
@@ -19,6 +21,7 @@ import {
 	sortNodesIsometric,
 	type AxonNode,
 	type AxonNodeShape,
+	type AxonPortSide,
 	type PipeRouteGeometry,
 	type PrismGeometry,
 } from "../src/index.js";
@@ -131,7 +134,7 @@ describe("isometric projection & geometry", () => {
 		});
 	});
 
-	it("anchors redirect and UDP pipes to exact face centers (never sharp diamond corners)", () => {
+	it("anchors redirect pipes to exact side face centers and UDP/packet pipes to exact top-face centers with overhead arcs", () => {
 		for (const example of AXON_EXAMPLES) {
 			const prisms = new Map<string, PrismGeometry>();
 			for (const node of example.spec.nodes) {
@@ -151,27 +154,119 @@ describe("isometric projection & geometry", () => {
 				const from = prisms.get(pipe.from)!;
 				const to = prisms.get(pipe.to)!;
 				const route = computePipeRoute(pipe, from, to, allPrisms);
-				const fromSockets = getVisiblePortSockets(from);
-				const toSockets = getVisiblePortSockets(to);
+				const isPacket =
+					pipe.transport === "udp" || pipe.transport === "packet";
 
-				// Socket sides must be exact side faces (never "rim" or diamond corners)
-				expect(["nw", "ne", "se", "sw"]).toContain(route.startSocket.side);
-				expect(["nw", "ne", "se", "sw"]).toContain(route.endSocket.side);
-				expect(route.start).toEqual(
-					fromSockets[route.startSocket.side as keyof typeof fromSockets],
-				);
-				expect(route.end).toEqual(
-					toSockets[route.endSocket.side as keyof typeof toSockets],
-				);
+				if (isPacket) {
+					// Overhead UDP/packet pipes launch and land at exact top-face centers
+					expect(route.startSocket.side).toBe("top");
+					expect(route.endSocket.side).toBe("top");
+					expect(route.start).toEqual(getTopFaceCenter(from));
+					expect(route.end).toEqual(getTopFaceCenter(to));
+					expect(route.controlPoint).toBeDefined();
+					expect(route.controlPoint!.y).toBeLessThan(
+						Math.min(route.start.y, route.end.y) - 80,
+					);
+				} else {
+					const fromSockets = getVisiblePortSockets(from);
+					const toSockets = getVisiblePortSockets(to);
 
-				// Never snap to sharp East/West diamond corners (cx ± w, cy)
-				expect(Math.abs(route.start.x - from.center.x)).toBeLessThan(
-					from.w * 0.95,
-				);
-				expect(Math.abs(route.end.x - to.center.x)).toBeLessThan(to.w * 0.95);
+					// Non-UDP redirect sockets must be exact side faces (never "rim" or diamond corners)
+					expect(["nw", "ne", "se", "sw"]).toContain(route.startSocket.side);
+					expect(["nw", "ne", "se", "sw"]).toContain(route.endSocket.side);
+					expect(route.start).toEqual(
+						fromSockets[route.startSocket.side as keyof typeof fromSockets],
+					);
+					expect(route.end).toEqual(
+						toSockets[route.endSocket.side as keyof typeof toSockets],
+					);
+
+					// Never snap to sharp East/West diamond corners (cx ± w, cy)
+					expect(Math.abs(route.start.x - from.center.x)).toBeLessThan(
+						from.w * 0.95,
+					);
+					expect(Math.abs(route.end.x - to.center.x)).toBeLessThan(
+						to.w * 0.95,
+					);
+				}
 				expect(Number.isFinite(route.endAngleDeg)).toBe(true);
 			}
 		}
+	});
+
+	it("projects every non-arc pipe strictly perpendicular outward from start face and inward to end face across all 3 examples", () => {
+		let checkedCount = 0;
+
+		for (const example of AXON_EXAMPLES) {
+			const prisms = new Map<string, PrismGeometry>();
+			for (const node of example.spec.nodes) {
+				prisms.set(node.id, computePrismGeometry(node));
+			}
+			const allPrisms = [...prisms.values()];
+
+			for (const pipe of example.spec.pipes) {
+				const isArc =
+					pipe.kind === "redirect" ||
+					pipe.transport === "udp" ||
+					pipe.transport === "packet";
+				if (isArc) continue;
+
+				const from = prisms.get(pipe.from)!;
+				const to = prisms.get(pipe.to)!;
+				const route = computePipeRoute(pipe, from, to, allPrisms);
+				const pts = route.polyline;
+				expect(pts, `${example.id}:${pipe.id} missing polyline`).toBeDefined();
+				expect(pts!.length).toBeGreaterThanOrEqual(2);
+
+				const startSide = route.startSocket.side as AxonPortSide;
+				const endSide = route.endSocket.side as AxonPortSide;
+				expect(["nw", "ne", "se", "sw"]).toContain(startSide);
+				expect(["nw", "ne", "se", "sw"]).toContain(endSide);
+
+				const nStart = getFaceNormal(startSide);
+				const nEnd = getFaceNormal(endSide);
+
+				const sDx = pts![1].x - pts![0].x;
+				const sDy = pts![1].y - pts![0].y;
+				const sLen = Math.hypot(sDx, sDy);
+				expect(sLen, `${example.id}:${pipe.id} start stub too short`).toBeGreaterThanOrEqual(24);
+				const startDot = (sDx / sLen) * nStart.x + (sDy / sLen) * nStart.y;
+				expect(
+					startDot,
+					`${example.id}:${pipe.id} start tangent not perpendicular outward from ${startSide}`,
+				).toBeGreaterThan(0.98);
+
+				const last = pts!.length - 1;
+				const eDx = pts![last].x - pts![last - 1].x;
+				const eDy = pts![last].y - pts![last - 1].y;
+				const eLen = Math.hypot(eDx, eDy);
+				expect(eLen, `${example.id}:${pipe.id} end stub too short`).toBeGreaterThanOrEqual(24);
+				const endDot = (eDx / eLen) * nEnd.x + (eDy / eLen) * nEnd.y;
+				expect(
+					endDot,
+					`${example.id}:${pipe.id} final incoming vector not perpendicular inward to ${endSide}`,
+				).toBeLessThan(-0.98);
+
+				checkedCount += 1;
+			}
+		}
+
+		expect(checkedCount).toBeGreaterThanOrEqual(15);
+
+		// Verify visible left curved-wall (`sw`) entry on cylinders arriving from left/lower-left
+		const headless = AXON_EXAMPLES.find((e) => e.id === "headless-migration")!.spec;
+		const hPrisms = new Map(
+			headless.nodes.map((n) => [n.id, computePrismGeometry(n)]),
+		);
+		const monolithApi = headless.pipes.find((p) => p.id === "monolith-api")!;
+		const monolithRoute = computePipeRoute(
+			monolithApi,
+			hPrisms.get(monolithApi.from)!,
+			hPrisms.get(monolithApi.to)!,
+			[...hPrisms.values()],
+		);
+		expect(monolithRoute.startSocket.side).toBe("se");
+		expect(monolithRoute.endSocket.side).toBe("sw");
 	});
 
 	it("places all pipe labels with zero intersection against any node prism, badge, subtitle, or sibling label", () => {

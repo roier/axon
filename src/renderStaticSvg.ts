@@ -492,6 +492,13 @@ export function renderStaticSvg(
 	const visiblePrisms = allPrisms.filter((p) => visibleNodeSet.has(p.node.id));
 	const activePipeSet = new Set<string>(currentStage.activePipes);
 	const activePipes = spec.pipes.filter((p) => activePipeSet.has(p.id));
+	const topPacketPadNodeIds = new Set<string>();
+	for (const pipe of activePipes) {
+		if (isPacketTransport(pipe.transport)) {
+			topPacketPadNodeIds.add(pipe.from);
+			topPacketPadNodeIds.add(pipe.to);
+		}
+	}
 
 	const obstacles = visiblePrisms.length > 0 ? visiblePrisms : allPrisms;
 	const pipeRoutes = new Map<string, PipeRouteGeometry>();
@@ -536,8 +543,10 @@ export function renderStaticSvg(
 		);
 	});
 
-	// Pipes layer (behind prisms so rear-face nw/ne entries tuck behind perspective)
+	// Pipes layer (behind prisms so rear-face nw/ne entries tuck behind perspective;
+	// overhead UDP/packet pipes render in foreground .axon-packets-layer)
 	const pipesSvg: string[] = [];
+	const packetsSvg: string[] = [];
 	for (const pipe of activePipes) {
 		const fromPrism = prismMap.get(pipe.from);
 		const route = pipeRoutes.get(pipe.id);
@@ -546,8 +555,29 @@ export function renderStaticSvg(
 		const strokeColor = resolvePipeColor(pipe, fromPalette, resolvedTheme.name);
 		const isPacket = isPacketTransport(pipe.transport);
 
+		if (isPacket) {
+			const sphereColor = escapeXml(pipe.packetColor ?? strokeColor);
+			const launchPad = `<circle class="axon-udp-pad" data-pad-role="launch" cx="${route.startSocket.point.x}" cy="${route.startSocket.point.y}" r="3.2" fill="none" stroke="${sphereColor}" stroke-width="1.25" stroke-opacity="0.48"/>`;
+			const landingPad = `<circle class="axon-udp-pad" data-pad-role="landing" cx="${route.endSocket.point.x}" cy="${route.endSocket.point.y}" r="3.2" fill="none" stroke="${sphereColor}" stroke-width="1.25" stroke-opacity="0.48"/>`;
+			packetsSvg.push(
+				`<g class="axon-pipe-group axon-packet-group" data-pipe-id="${escapeXml(pipe.id)}" data-kind="${pipe.kind ?? "flow"}" data-transport="udp">` +
+					launchPad +
+					landingPad +
+					renderPipePrimitivesSvg(
+						pipe,
+						route,
+						strokeColor,
+						paletteTokens.paper,
+						paletteTokens.prismStroke,
+						false,
+					) +
+					`</g>`,
+			);
+			continue;
+		}
+
 		pipesSvg.push(
-			`<g class="axon-pipe-group" data-pipe-id="${escapeXml(pipe.id)}" data-kind="${pipe.kind ?? "flow"}" data-transport="${isPacket ? "udp" : "tcp"}">` +
+			`<g class="axon-pipe-group" data-pipe-id="${escapeXml(pipe.id)}" data-kind="${pipe.kind ?? "flow"}" data-transport="tcp">` +
 				renderPipePrimitivesSvg(
 					pipe,
 					route,
@@ -606,7 +636,12 @@ export function renderStaticSvg(
 			node.title.length > 18 ? "9.8" : node.title.length > 14 ? "10.5" : "11.4";
 		const badgeY =
 			shape === "cylinder" ? cy - d * 0.88 - 16 : cy - d - topLift - 16;
-		const titleY = shape === "cluster" ? cy + d * 0.44 : cy + 4;
+		const titleY =
+			shape === "cluster"
+				? cy + d * 0.44
+				: topPacketPadNodeIds.has(node.id)
+					? cy + 13
+					: cy + 4;
 		const subtitleY =
 			shape === "cylinder"
 				? cy + d * 0.88 + visualHeight + 18
@@ -659,6 +694,7 @@ export function renderStaticSvg(
 	// Foreground ports layer (visible front-face se / sw clipped overlays + dead-center origin port dots, zero arrows)
 	const portsSvg: string[] = [];
 	for (const pipe of activePipes) {
+		if (isPacketTransport(pipe.transport)) continue;
 		const fromPrism = prismMap.get(pipe.from);
 		const route = pipeRoutes.get(pipe.id);
 		if (!fromPrism || !route) continue;
@@ -811,6 +847,7 @@ export function renderStaticSvg(
 		`<g class="axon-pipes-layer">${pipesSvg.join("")}</g>` +
 		`<g class="axon-nodes-layer">${nodesSvg.join("")}</g>` +
 		`<g class="axon-ports-layer">${portsSvg.join("")}</g>` +
+		`<g class="axon-packets-layer">${packetsSvg.join("")}</g>` +
 		`<g class="axon-pipe-labels-layer">${labelsSvg.join("")}</g>` +
 		`</g>` +
 		`</svg>`

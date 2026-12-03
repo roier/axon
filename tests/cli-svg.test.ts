@@ -71,15 +71,19 @@ describe("Static SVG exporter (renderStaticSvg & bin/axon.mjs CLI)", () => {
 		expect(svg).toContain('class="axon-ghost-footprint"');
 		expect(svg).toContain("DECOMMISSIONED");
 
-		// Layer order: pipes -> nodes -> ports -> labels
+		// Layer order: pipes -> nodes -> ports -> packets -> labels
 		const pipesIdx = svg.indexOf('class="axon-pipes-layer"');
 		const nodesIdx = svg.indexOf('class="axon-nodes-layer"');
 		const portsIdx = svg.indexOf('class="axon-ports-layer"');
+		const packetsIdx = svg.indexOf('class="axon-packets-layer"');
 		const labelsIdx = svg.indexOf('class="axon-pipe-labels-layer"');
 		expect(pipesIdx).toBeGreaterThan(-1);
 		expect(nodesIdx).toBeGreaterThan(pipesIdx);
 		expect(portsIdx).toBeGreaterThan(nodesIdx);
-		expect(labelsIdx).toBeGreaterThan(portsIdx);
+		expect(packetsIdx).toBeGreaterThan(portsIdx);
+		expect(labelsIdx).toBeGreaterThan(packetsIdx);
+		expect(svg).toContain('data-pad-role="launch"');
+		expect(svg).toContain('data-pad-role="landing"');
 
 		// Visible front-face origin ports only, zero arrows, UDP static spheres, and labels present
 		expect(svg).toContain('data-port-role="origin"');

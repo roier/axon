@@ -161,12 +161,14 @@ describe("AxonMap React SSR rendering", () => {
 		const pipesLayerIdx = html.indexOf('class="axon-pipes-layer"');
 		const nodesLayerIdx = html.indexOf('class="axon-nodes-layer"');
 		const portsLayerIdx = html.indexOf('class="axon-ports-layer"');
+		const packetsLayerIdx = html.indexOf('class="axon-packets-layer"');
 		const labelsLayerIdx = html.indexOf('class="axon-pipe-labels-layer"');
 
 		expect(pipesLayerIdx).toBeGreaterThan(-1);
 		expect(nodesLayerIdx).toBeGreaterThan(pipesLayerIdx);
 		expect(portsLayerIdx).toBeGreaterThan(nodesLayerIdx);
-		expect(labelsLayerIdx).toBeGreaterThan(portsLayerIdx);
+		expect(packetsLayerIdx).toBeGreaterThan(portsLayerIdx);
+		expect(labelsLayerIdx).toBeGreaterThan(packetsLayerIdx);
 
 		// Visible front-face origin port dots exist, while incoming/rear destinations have zero dots & zero arrows
 		expect(html).toContain('data-port-role="origin"');

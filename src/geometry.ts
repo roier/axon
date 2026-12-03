@@ -34,7 +34,7 @@ export interface VisiblePortSockets {
 
 export interface PipePortSocket {
 	point: IsoPoint;
-	side: AxonPortSide | "rim";
+	side: AxonPortSide | "top" | "rim";
 }
 
 export interface PrismGeometry {
@@ -102,6 +102,42 @@ export const ISO_V_DY = 76;
 
 export const DEFAULT_NODE_WIDTH = 74;
 export const DEFAULT_NODE_HEIGHT = 28;
+
+/** Mandatory perpendicular stub clearance (SVG px) before any isometric elbow turn */
+export const PIPE_STUB_LENGTH = 28;
+
+const INV_SQRT5 = 1 / Math.sqrt(5);
+
+/**
+ * Exact 2:1 isometric unit outward perpendicular normal for each of the 4 vertical faces:
+ * - `se` (bottom-right wall): `(+2, +1) / √5`
+ * - `sw` (bottom-left wall):  `(-2, +1) / √5`
+ * - `ne` (top-right wall):    `(+2, -1) / √5`
+ * - `nw` (top-left wall):     `(-2, -1) / √5`
+ */
+export function getFaceNormal(side: AxonPortSide): IsoPoint {
+	switch (side) {
+		case "se":
+			return { x: 2 * INV_SQRT5, y: INV_SQRT5 };
+		case "sw":
+			return { x: -2 * INV_SQRT5, y: INV_SQRT5 };
+		case "ne":
+			return { x: 2 * INV_SQRT5, y: -INV_SQRT5 };
+		case "nw":
+			return { x: -2 * INV_SQRT5, y: -INV_SQRT5 };
+	}
+}
+
+/**
+ * Returns the exact geometric center of a prism's top face across all 5 architectural shapes
+ * (`cube`, `cylinder`, `stack` top wafer, `shard` top center, `cluster` plinth center).
+ */
+export function getTopFaceCenter(prism: PrismGeometry): IsoPoint {
+	return {
+		x: round2(prism.center.x),
+		y: round2(prism.center.y),
+	};
+}
 
 function round2(n: number): number {
 	return Number(n.toFixed(2));
@@ -192,7 +228,7 @@ export function computeCubePorts(
 			},
 			TOP: {
 				x: round2(center.x),
-				y: round2(center.y - ry * 0.2),
+				y: round2(center.y),
 			},
 		};
 	}
@@ -220,7 +256,7 @@ export function computeCubePorts(
 			},
 			TOP: {
 				x: round2(center.x),
-				y: round2(center.y - d * 0.2),
+				y: round2(center.y),
 			},
 		};
 	}
@@ -255,7 +291,7 @@ export function computeCubePorts(
 			},
 			TOP: {
 				x: round2(center.x),
-				y: round2(center.y - d * 0.2),
+				y: round2(center.y),
 			},
 		};
 	}
@@ -280,7 +316,7 @@ export function computeCubePorts(
 		},
 		TOP: {
 			x: round2(center.x),
-			y: round2(center.y - d * 0.2),
+			y: round2(center.y),
 		},
 	};
 }
@@ -566,8 +602,175 @@ function preferredUpwardNormal(from: IsoPoint, to: IsoPoint): IsoPoint {
 	return n1.y <= n2.y ? n1 : n2;
 }
 
+function getSideAxis(side: AxonPortSide): { axis: "U" | "V"; sign: 1 | -1 } {
+	switch (side) {
+		case "se":
+			return { axis: "U", sign: 1 };
+		case "nw":
+			return { axis: "U", sign: -1 };
+		case "sw":
+			return { axis: "V", sign: 1 };
+		case "ne":
+			return { axis: "V", sign: -1 };
+	}
+}
+
+function stepIsoAxis(
+	pt: IsoPoint,
+	axis: "U" | "V",
+	amount: number,
+): IsoPoint {
+	if (axis === "U") {
+		return {
+			x: round2(pt.x + 2 * amount),
+			y: round2(pt.y + amount),
+		};
+	}
+	return {
+		x: round2(pt.x - 2 * amount),
+		y: round2(pt.y + amount),
+	};
+}
+
+function simplifyOrthogonalPolyline(raw: IsoPoint[]): IsoPoint[] {
+	if (raw.length <= 2) return raw;
+	const deduped: IsoPoint[] = [raw[0]];
+	for (let i = 1; i < raw.length; i += 1) {
+		const prev = deduped[deduped.length - 1];
+		const curr = raw[i];
+		if (Math.hypot(curr.x - prev.x, curr.y - prev.y) >= 0.25) {
+			deduped.push(curr);
+		}
+	}
+	if (deduped.length <= 2) return deduped;
+
+	const out: IsoPoint[] = [deduped[0]];
+	for (let i = 1; i < deduped.length - 1; i += 1) {
+		const a = out[out.length - 1];
+		const b = deduped[i];
+		const c = deduped[i + 1];
+		const v1x = b.x - a.x;
+		const v1y = b.y - a.y;
+		const v2x = c.x - b.x;
+		const v2y = c.y - b.y;
+		const len1 = Math.hypot(v1x, v1y);
+		const len2 = Math.hypot(v2x, v2y);
+		if (len1 < 0.25 || len2 < 0.25) continue;
+		const dot = (v1x * v2x + v1y * v2y) / (len1 * len2);
+		// Merge strictly collinear forward segments (never merge 180° reversals)
+		if (dot > 0.999) continue;
+		out.push(b);
+	}
+	out.push(deduped[deduped.length - 1]);
+	return out;
+}
+
 /**
- * Picks optimal start & end face-center ports between two isometric prisms based on grid delta.
+ * Routes a strict 2:1 isometric orthogonal polyline between `start` and `end`
+ * with mandatory outward perpendicular start stub (`faceNormal(startSide) * stubLen`)
+ * and mandatory inward perpendicular end stub (`-faceNormal(endSide) * stubLen`).
+ * Every segment stays strictly on the 2:1 isometric axes with zero 180° backtracks.
+ */
+export function routeOrthogonalWithStubs(
+	start: IsoPoint,
+	startSide: AxonPortSide,
+	end: IsoPoint,
+	endSide: AxonPortSide,
+	t = 0.5,
+	stubLen = PIPE_STUB_LENGTH,
+): IsoPoint[] {
+	const startInfo = getSideAxis(startSide);
+	const endInfo = getSideAxis(endSide);
+	const stubUnits = stubLen / Math.sqrt(5);
+
+	const fromStub = stepIsoAxis(start, startInfo.axis, startInfo.sign * stubUnits);
+	const toStub = stepIsoAxis(end, endInfo.axis, endInfo.sign * stubUnits);
+
+	const dx = toStub.x - fromStub.x;
+	const dy = toStub.y - fromStub.y;
+	const a = (dx + 2 * dy) / 4;
+	const b = (2 * dy - dx) / 4;
+
+	const raw: IsoPoint[] = [start, fromStub];
+
+	if (startInfo.axis === endInfo.axis) {
+		const primaryAxis = startInfo.axis;
+		const otherAxis: "U" | "V" = primaryAxis === "U" ? "V" : "U";
+		const primary = primaryAxis === "U" ? a : b;
+		const secondary = primaryAxis === "U" ? b : a;
+
+		if (startInfo.sign === -endInfo.sign) {
+			// Opposite-facing ports (e.g. se -> nw, sw -> ne)
+			if (primary * startInfo.sign >= -0.25) {
+				if (Math.abs(secondary) >= 0.25) {
+					const p1 = stepIsoAxis(fromStub, primaryAxis, primary * t);
+					const p2 = stepIsoAxis(p1, otherAxis, secondary);
+					raw.push(p1, p2);
+				}
+			} else {
+				// Target stub sits behind start stub along primary axis: detour cleanly along otherAxis
+				if (Math.abs(secondary) >= 24) {
+					const p1 = stepIsoAxis(fromStub, otherAxis, secondary * 0.5);
+					const p2 = stepIsoAxis(p1, primaryAxis, primary);
+					raw.push(p1, p2);
+				} else {
+					const detour = (secondary >= 0 ? 1 : -1) * 28;
+					const p1 = stepIsoAxis(fromStub, otherAxis, detour);
+					const p2 = stepIsoAxis(p1, primaryAxis, primary);
+					raw.push(p1, p2);
+				}
+			}
+		} else {
+			// Same-facing U-bend (e.g. se -> se, sw -> sw)
+			const safeSecondary =
+				Math.abs(secondary) >= 2 ? secondary : secondary >= 0 ? 24 : -24;
+			if (primary * startInfo.sign >= 0) {
+				const p1 = stepIsoAxis(fromStub, primaryAxis, primary);
+				if (Math.abs(secondary) < 2) {
+					const p2 = stepIsoAxis(p1, otherAxis, safeSecondary);
+					raw.push(p1, p2);
+				} else {
+					raw.push(p1);
+				}
+			} else {
+				const p1 = stepIsoAxis(fromStub, otherAxis, safeSecondary);
+				if (Math.abs(secondary) < 2) {
+					const p2 = stepIsoAxis(p1, primaryAxis, primary);
+					raw.push(p1, p2);
+				} else {
+					raw.push(p1);
+				}
+			}
+		}
+	} else {
+		// Perpendicular-axis ports (e.g. se -> sw, ne -> nw, se -> ne)
+		const dStart = startInfo.axis === "U" ? a : b;
+		const dEnd = endInfo.axis === "U" ? a : b;
+		const startForward = dStart * startInfo.sign >= -0.25;
+		const endForward = dEnd * -endInfo.sign >= -0.25;
+
+		if (startForward && endForward) {
+			// Ideal single-elbow isometric L-bend (e.g. monolith.se -> commerce-api.sw)
+			const corner = stepIsoAxis(fromStub, startInfo.axis, dStart);
+			raw.push(corner);
+		} else if (!startForward && endForward) {
+			const p1 = stepIsoAxis(fromStub, endInfo.axis, dEnd * 0.5);
+			const p2 = stepIsoAxis(p1, startInfo.axis, dStart);
+			raw.push(p1, p2);
+		} else {
+			// Turn 90° onto endAxis first, then travel along startAxis to toStub
+			const p1 = stepIsoAxis(fromStub, endInfo.axis, dEnd);
+			raw.push(p1);
+		}
+	}
+
+	raw.push(toStub, end);
+	return simplifyOrthogonalPolyline(raw);
+}
+
+/**
+ * Picks optimal start & end face-center ports between two isometric prisms based on grid delta
+ * and architectural shape geometry (preferring visible curved side walls on cylinders).
  * Redirect arcs anchor strictly to exact face centers (never sharp diamond corners).
  */
 export function selectPipePorts(
@@ -605,6 +808,28 @@ export function selectPipePorts(
 	const toSockets = getVisiblePortSockets(to);
 	const du = to.node.x - from.node.x;
 	const dv = to.node.y - from.node.y;
+
+	// Cylinders expose wide, crisp visible curved flanks (`sw` left wall & `se` right wall).
+	// When arriving from the left/lower-left (+V flank, dv < -0.15) into a cylinder,
+	// enter visibly on its curved left wall (`sw`) instead of tucking awkwardly at `nw`.
+	if (to.shape === "cylinder" && dv < -0.15) {
+		if (du >= 0) {
+			const startSide: AxonPortSide = Math.abs(du) >= Math.abs(dv) ? "se" : "ne";
+			return {
+				start: fromSockets[startSide],
+				end: toSockets.sw,
+				startSide,
+				endSide: "sw",
+			};
+		}
+		const startSide: AxonPortSide = Math.abs(du) >= Math.abs(dv) ? "nw" : "ne";
+		return {
+			start: fromSockets[startSide],
+			end: toSockets.se,
+			startSide,
+			endSide: "se",
+		};
+	}
 
 	if (Math.abs(du) >= Math.abs(dv)) {
 		if (du >= 0) {
@@ -861,6 +1086,51 @@ export function computePipeRoute(
 	obstaclePrisms?: PrismGeometry[],
 ): PipeRouteGeometry {
 	const kind = pipe.kind ?? "flow";
+	const isPacket = pipe.transport === "udp" || pipe.transport === "packet";
+
+	// Periodic UDP / packet pipes launch from the exact geometric center of the source top face
+	// and soar via a high overhead Bezier arc to the exact geometric center of the destination top face.
+	if (isPacket) {
+		const start = getTopFaceCenter(from);
+		const end = getTopFaceCenter(to);
+		const dx = end.x - start.x;
+		const dy = end.y - start.y;
+		const dist = Math.hypot(dx, dy);
+		const archHeight = Math.max(108, Math.min(220, dist * 0.46));
+		const verticalness =
+			dist > 1e-6 ? Math.max(0, 1 - Math.abs(dx) / (Math.abs(dy) + 1e-6)) : 0;
+		const sideBow =
+			verticalness > 0.35 ? -Math.min(54, dist * 0.22 * verticalness) : 0;
+		const ctrl: IsoPoint = {
+			x: round1((start.x + end.x) / 2 + sideBow),
+			y: round1(Math.min(start.y, end.y) - archHeight),
+		};
+		const outwardNormal: IsoPoint = { x: 0, y: -1 };
+		const midPoint = sampleQuadBezier(
+			start,
+			ctrl,
+			end,
+			0.5,
+			outwardNormal,
+		).point;
+		const path = `M ${start.x} ${start.y} Q ${ctrl.x} ${ctrl.y} ${end.x} ${end.y}`;
+		const endAngleDeg = round1(
+			(Math.atan2(end.y - ctrl.y, end.x - ctrl.x) * 180) / Math.PI,
+		);
+
+		return {
+			path,
+			start,
+			end,
+			startSocket: { point: start, side: "top" },
+			endSocket: { point: end, side: "top" },
+			midPoint,
+			labelPoint: midPoint,
+			endAngleDeg,
+			controlPoint: ctrl,
+			outwardNormal,
+		};
+	}
 
 	if (kind === "redirect") {
 		const dx = to.center.x - from.center.x;
@@ -930,15 +1200,19 @@ export function computePipeRoute(
 	}
 
 	const { start, end, startSide, endSide } = selectPipePorts(from, to, kind);
-	const points =
-		kind === "sync"
-			? isoSidePipePoints(start, end, 0.5)
-			: isoPipePoints(start, end, 0.5);
+	const points = routeOrthogonalWithStubs(
+		start,
+		startSide,
+		end,
+		endSide,
+		0.5,
+		PIPE_STUB_LENGTH,
+	);
 	const midPoint = samplePolyline(points, 0.5).point;
 	const endAngleDeg = computeEndAngleDeg(points, start, end);
 
 	return {
-		path: isoRoundedPath(points, 18),
+		path: isoRoundedPath(points, 16),
 		start,
 		end,
 		startSocket: { point: start, side: startSide },
@@ -1032,8 +1306,11 @@ export function resolvePipeLabelPlacements(
 		if (!route) continue;
 
 		const { width, height } = estimatePipeLabelSize(pipe.label);
-		const offsets =
-			pipe.kind === "redirect" ? redirectOffsets : flowOffsets;
+		const isArc =
+			pipe.kind === "redirect" ||
+			pipe.transport === "udp" ||
+			pipe.transport === "packet";
+		const offsets = isArc ? redirectOffsets : flowOffsets;
 
 		let bestPoint = route.labelPoint;
 		let bestRect = makeCenteredRect(bestPoint, width, height);

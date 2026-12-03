@@ -551,7 +551,14 @@
 	animation-delay: var(--axon-shard-delay, 0ms);
 }
 
-.axon-node-enter {
+.axon-node-shell[data-entering="true"] {
+	transition:
+		opacity 0.34s ease,
+		filter 0.34s ease;
+}
+
+.axon-node-enter,
+.axon-node--entering {
 	animation: axonNodeDropIn var(--axon-drop-duration, 420ms) var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1)) both;
 	animation-delay: var(--axon-enter-delay, 0ms);
 }
@@ -614,7 +621,10 @@
 
 .axon-ports-layer,
 .axon-port-group,
-.axon-port-socket {
+.axon-port-socket,
+.axon-packets-layer,
+.axon-packet-group,
+.axon-udp-pad {
 	pointer-events: none;
 }
 
@@ -1230,6 +1240,7 @@
 }
 
 .axon-root[data-motion="off"] .axon-node-enter,
+.axon-root[data-motion="off"] .axon-node--entering,
 .axon-root[data-motion="off"] .axon-node--deprecating,
 .axon-root[data-motion="off"] .axon-node-destroy-body,
 .axon-root[data-motion="off"] .axon-destroy-shard,
@@ -1274,6 +1285,7 @@
 	}
 
 	.axon-node-enter,
+	.axon-node--entering,
 	.axon-node--deprecating,
 	.axon-node-destroy-body,
 	.axon-destroy-shard,
