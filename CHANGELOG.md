@@ -4,6 +4,16 @@ All notable changes to **@roier/axon** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.1] — 2026-12-03
+
+### Fixed
+- **Perpendicular Face Stubs & Cylinder Side Entry (`src/geometry.ts`, `src/AxonMapCore.tsx`, `src/renderStaticSvg.ts`)**:
+  - Enforced strictly perpendicular outgoing/incoming pipe stubs aligned with each isometric face normal so connections leave every face cleanly without skewed elbows.
+  - Corrected side-face entry geometry for `cylinder` nodes so incoming and outgoing pipes anchor seamlessly to the curved cylinder wall.
+- **Zero-Flicker Stage Reassembly & Top-Center UDP Arcs (`src/AxonMapCore.tsx`, `src/axon.css`)**:
+  - Eliminated flicker when stepping backward/forward across decommissioned/restored nodes.
+  - Anchored UDP / packet data-sphere arcs to top-center face attachment points for cleaner isometric readability.
+
 ## [1.4.0] — 2026-12-02
 
 ### Added
