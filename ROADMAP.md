@@ -11,6 +11,7 @@ Planned milestones and incremental improvements for **[@roier/axon](https://gith
 - [x] **JSON Schema for VS Code YAML/JSON autocomplete (`axon.schema.json`)** — Publish a strict JSON Schema covering `AxonSpec`, nodes, pipes, stages, palettes, and metrics, with `yaml-language-server` instructions and schema validation tests.
 - [x] **CLI static SVG exporter (`npx @roier/axon render spec.yaml --out diagram.svg`)** — Add `bin/axon.mjs` to compile any YAML/JSON spec (and optional `--stage <id>`) into a standalone, self-styled SVG file for READMEs, RFCs, and slide decks.
 - [x] **Bundle tree-shaking split (optional YAML parser entry)** — Export a JSON-only entry point (`@roier/axon/core`) so applications passing pre-parsed `AxonSpec` objects avoid bundling the `yaml` parser.
+- [ ] **Docker Compose architecture extractor (`npx @roier/axon from-compose` & `fromDockerCompose()`)** — Parse `docker-compose.yml` / `compose.yaml` (`services`, `depends_on`, `networks`, `ports`, `volumes`, `image`, `deploy.replicas`) to infer isometric node shapes (`cylinder` for DBs, `stack` for queues/brokers, `cluster` for replicas, `shard` for storage), auto-layout collision-free coordinates, map `networks` to `zones`, and emit a ready-to-edit `AxonSpec` YAML or standalone SVG.
 
 ## Accessibility, Themes & Interaction
 
@@ -19,6 +20,7 @@ Planned milestones and incremental improvements for **[@roier/axon](https://gith
 - [x] **Keyboard navigation & ARIA live announcements for stages and nodes** — Support Left/Right arrow keys for stage stepping, Tab/Enter focus on isometric prisms with visible focus indicators, and an `aria-live="polite"` region announcing stage changes and node metrics.
 - [ ] **Controlled stage prop & pausable walkthrough mode** — Support external controlled `stage` state, optional URL query/hash synchronization helper, and an `autoPlayMs` presentation loop that respects `prefers-reduced-motion`.
 - [ ] **Declarative isometric zone plates (`zones`)** — Support grouping nodes onto labeled isometric floor plates (e.g., Edge PoP, VPC, Availability Zone) rendered beneath the prism layer.
+- [ ] **Real-time live events, telemetry widgets & API connectors (`createAxonLive()`)** — Add an imperative live controller (`pulse(pipeId, payload)`, `setNodeMetric()`, `setNodeState()`, live clock/uptime widgets) plus pluggable `connectSSE()`, `connectWebSocket()`, and `connectPolling()` adapters so external APIs and webhooks (e.g., incoming WhatsApp messages, payments, health checks) trigger real-time pipe pulses, live node badges, and optional `@roier/tono` sound events.
 
 ## Examples & Integration Guides
 
