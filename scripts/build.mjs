@@ -1,62 +1,77 @@
-import { execSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { copyFileSync, mkdirSync, rmSync, statSync } from "node:fs";
 import { resolve } from "node:path";
+import { promisify } from "node:util";
 import { build } from "esbuild";
+
+const execFileAsync = promisify(execFile);
 
 const rootDir = resolve(import.meta.dirname, "..");
 const distDir = resolve(rootDir, "dist");
+const tsgoBin = resolve(
+	rootDir,
+	"node_modules",
+	".bin",
+	process.platform === "win32" ? "tsgo.cmd" : "tsgo",
+);
 
 rmSync(distDir, { recursive: true, force: true });
 mkdirSync(distDir, { recursive: true });
 
-// 1. Bundle full ESM library (yaml bundled in, React externalized as peerDependency)
-await build({
-	entryPoints: [resolve(rootDir, "src/index.ts")],
-	outfile: resolve(distDir, "index.mjs"),
-	bundle: true,
-	format: "esm",
-	platform: "neutral",
-	target: "es2022",
-	jsx: "automatic",
-	external: ["react", "react-dom", "react/jsx-runtime"],
-	sourcemap: true,
-	minify: false,
-});
-
-// 2. Bundle tree-shaken core ESM library (ZERO yaml parser, React externalized)
-await build({
-	entryPoints: [resolve(rootDir, "src/core.ts")],
-	outfile: resolve(distDir, "core.mjs"),
-	bundle: true,
-	format: "esm",
-	platform: "neutral",
-	target: "es2022",
-	jsx: "automatic",
-	external: ["react", "react-dom", "react/jsx-runtime"],
-	sourcemap: true,
-	minify: false,
-});
-
-// 3. Bundle standalone static SVG renderer for Node & CLI (ZERO React dependency)
-await build({
-	entryPoints: [resolve(rootDir, "src/renderStaticSvg.ts")],
-	outfile: resolve(distDir, "renderStaticSvg.mjs"),
-	bundle: true,
-	format: "esm",
-	platform: "neutral",
-	target: "es2022",
-	sourcemap: true,
-	minify: false,
-});
-
-// 4. Copy standalone CSS stylesheet
+// Run all 3 esbuild bundles, CSS copy, and native tsgo .d.ts emission in parallel (zero npx overhead)
 copyFileSync(resolve(rootDir, "src/axon.css"), resolve(distDir, "axon.css"));
 
-// 5. Emit TypeScript declarations
-execSync("npx tsc --emitDeclarationOnly --declaration --declarationDir dist", {
-	cwd: rootDir,
-	stdio: "inherit",
-});
+await Promise.all([
+	// 1. Bundle full ESM library (yaml bundled in, React externalized as peerDependency)
+	build({
+		entryPoints: [resolve(rootDir, "src/index.ts")],
+		outfile: resolve(distDir, "index.mjs"),
+		bundle: true,
+		format: "esm",
+		platform: "neutral",
+		target: "es2022",
+		jsx: "automatic",
+		external: ["react", "react-dom", "react/jsx-runtime"],
+		sourcemap: true,
+		minify: false,
+	}),
+
+	// 2. Bundle tree-shaken core ESM library (ZERO yaml parser, React externalized)
+	build({
+		entryPoints: [resolve(rootDir, "src/core.ts")],
+		outfile: resolve(distDir, "core.mjs"),
+		bundle: true,
+		format: "esm",
+		platform: "neutral",
+		target: "es2022",
+		jsx: "automatic",
+		external: ["react", "react-dom", "react/jsx-runtime"],
+		sourcemap: true,
+		minify: false,
+	}),
+
+	// 3. Bundle standalone static SVG renderer for Node & CLI (ZERO React dependency)
+	build({
+		entryPoints: [resolve(rootDir, "src/renderStaticSvg.ts")],
+		outfile: resolve(distDir, "renderStaticSvg.mjs"),
+		bundle: true,
+		format: "esm",
+		platform: "neutral",
+		target: "es2022",
+		sourcemap: true,
+		minify: false,
+	}),
+
+	// 4. Emit TypeScript declarations directly via native tsgo (no npx wrapper)
+	execFileAsync(
+		tsgoBin,
+		["--emitDeclarationOnly", "--declaration", "--declarationDir", distDir],
+		{ cwd: rootDir },
+	).then(({ stdout, stderr }) => {
+		if (stdout) process.stdout.write(stdout);
+		if (stderr) process.stderr.write(stderr);
+	}),
+]);
 
 const jsSize = (statSync(resolve(distDir, "index.mjs")).size / 1024).toFixed(1);
 const coreSize = (statSync(resolve(distDir, "core.mjs")).size / 1024).toFixed(1);
