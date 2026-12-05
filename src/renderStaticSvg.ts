@@ -6,6 +6,7 @@ import {
 	computePrismGeometry,
 	computeShapeMetrics,
 	resolvePipeLabelPlacements,
+	resolveZonePlates,
 	samplePipeRoute,
 	sortNodesIsometric,
 } from "./geometry.js";
@@ -25,6 +26,7 @@ import {
 	resolveEffectivePalette,
 	resolvePipeColor,
 	resolveShadowFlood,
+	resolveZoneColors,
 } from "./renderPrimitives.js";
 import { type ResolvedAxonTheme, resolveTheme } from "./themes.js";
 import type {
@@ -512,10 +514,14 @@ export function renderStaticSvg(
 		);
 	}
 
+	const zonePlates = resolveZonePlates(spec.zones, prismMap, allPrisms);
+	const zoneLabelObstacles = zonePlates.map((p) => p.labelPlacement.rect);
+
 	const pipeLabelPlacements = resolvePipeLabelPlacements(
 		activePipes,
 		pipeRoutes,
 		obstacles,
+		zoneLabelObstacles,
 	);
 
 	const viewBox = computeStableViewBox(spec, prismMap, allPrisms);
@@ -542,6 +548,41 @@ export function renderStaticSvg(
 			`<clipPath id="${idPrefix}_face_${idx}_sw"><path d="${buildFrontFaceClipPath(prism, "sw")}"/></clipPath>`,
 		);
 	});
+
+	// Isometric zone floor plates layer (rendered beneath pipes and prisms)
+	const zonesSvg: string[] = [];
+	for (const plate of zonePlates) {
+		const colors = resolveZoneColors(
+			plate.zone,
+			spec.palettes,
+			resolvedTheme.name,
+		);
+		const hasLiveNode = plate.zone.nodes.some(
+			(id) => getNodeStatus(currentStage, id) !== "hidden",
+		);
+		const borderStyle = plate.zone.borderStyle ?? "dashed";
+		const dashAttr =
+			borderStyle === "solid"
+				? ""
+				: borderStyle === "dotted"
+					? ' stroke-dasharray="2.5 4.5"'
+					: ' stroke-dasharray="7 5"';
+		const zoneClass = hasLiveNode
+			? "axon-zone-plate"
+			: "axon-zone-plate axon-zone-plate--inactive";
+
+		zonesSvg.push(
+			`<g class="${zoneClass}" data-zone-id="${escapeXml(plate.zone.id)}" data-zone-active="${hasLiveNode ? "true" : "false"}">` +
+				`<path d="${plate.leftLipPath}" fill="${escapeXml(colors.lip)}" fill-opacity="${colors.lipOpacity}" stroke="none"/>` +
+				`<path d="${plate.rightLipPath}" fill="${escapeXml(colors.lip)}" fill-opacity="${Math.min(0.36, colors.lipOpacity + 0.08)}" stroke="none"/>` +
+				`<path class="axon-zone-surface" d="${plate.surfacePath}" fill="${escapeXml(colors.fill)}" fill-opacity="${colors.fillOpacity}" stroke="${escapeXml(colors.stroke)}" stroke-width="1.5"${dashAttr} stroke-linejoin="round"/>` +
+				`<g class="axon-zone-label" transform="translate(${plate.labelPlacement.point.x}, ${plate.labelPlacement.point.y})">` +
+				`<rect x="${-plate.labelPlacement.width / 2}" y="${-plate.labelPlacement.height / 2}" width="${plate.labelPlacement.width}" height="${plate.labelPlacement.height}" rx="6" fill="${escapeXml(colors.labelBg)}" stroke="${escapeXml(colors.labelBorder)}" stroke-width="1.25"/>` +
+				`<text x="0" y="3.2" text-anchor="middle" font-family="${escapeXml(SVG_MONO_FONT)}" font-size="8.5" font-weight="700" letter-spacing="0.03em" fill="${escapeXml(colors.labelText)}">${escapeXml(plate.displayLabel)}</text>` +
+				`</g>` +
+				`</g>`,
+		);
+	}
 
 	// Pipes layer (behind prisms so rear-face nw/ne entries tuck behind perspective;
 	// overhead UDP/packet pipes render in foreground .axon-packets-layer)
@@ -792,6 +833,7 @@ export function renderStaticSvg(
 		`.axon-grid-dot { opacity: ${paletteTokens.dotOpacity}; }`,
 		`.axon-node--standby { opacity: 0.68; filter: saturate(0.48); }`,
 		`.axon-node--legacy { opacity: 0.74; filter: saturate(0.42); }`,
+		`.axon-zone-plate--inactive { opacity: 0.36; }`,
 		resolvedTheme.name === "print"
 			? `.axon-static-scene { filter: grayscale(1) contrast(1.08); }`
 			: "",
@@ -844,6 +886,9 @@ export function renderStaticSvg(
 		`<g class="axon-static-scene">` +
 		`<rect x="${viewBox.x}" y="${viewBox.y}" width="${viewBox.width}" height="${viewBox.height}" fill="${escapeXml(paletteTokens.paper)}"/>` +
 		`<rect x="${viewBox.x - 160}" y="${viewBox.y - 160}" width="${viewBox.width + 320}" height="${viewBox.height + 320}" fill="url(#${gridPatternId})" mask="url(#${gridMaskId})"/>` +
+		(zonesSvg.length > 0
+			? `<g class="axon-zones-layer">${zonesSvg.join("")}</g>`
+			: "") +
 		`<g class="axon-pipes-layer">${pipesSvg.join("")}</g>` +
 		`<g class="axon-nodes-layer">${nodesSvg.join("")}</g>` +
 		`<g class="axon-ports-layer">${portsSvg.join("")}</g>` +

@@ -17,6 +17,7 @@ export {
 	type AxonPalettesRecord,
 	type AxonPipeInput,
 	type AxonStageInput,
+	type AxonZoneInput,
 	type DefineAxonSpecInput,
 } from "./builder.js";
 export {
@@ -33,6 +34,7 @@ export {
 	computePipeRoute,
 	computePrismGeometry,
 	computeShapeMetrics,
+	computeZonePlateGeometry,
 	estimatePipeLabelSize,
 	expandViewBoxForRects,
 	getFaceNormal,
@@ -46,6 +48,7 @@ export {
 	rectsIntersect,
 	resolvePipeLabelPlacements,
 	resolveViewBox,
+	resolveZonePlates,
 	routeOrthogonalWithStubs,
 	samplePipeRoute,
 	selectPipePorts,
@@ -59,6 +62,7 @@ export {
 	type PipeRouteGeometry,
 	type PrismGeometry,
 	type VisiblePortSockets,
+	type ZonePlateGeometry,
 } from "./geometry.js";
 export {
 	BUILT_IN_PALETTE_NAMES,
@@ -97,6 +101,8 @@ export type {
 	AxonThemeTokens,
 	AxonViewBox,
 	AxonViewBoxObject,
+	AxonZone,
+	AxonZoneBorderStyle,
 	BuiltInPaletteName,
 	BuiltInThemeName,
 	ResolvedAxonAnimation,

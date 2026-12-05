@@ -4,10 +4,12 @@ import {
 	type IsoPoint,
 	type PipeRouteGeometry,
 	type PrismGeometry,
+	type ZonePlateGeometry,
 	computePipeRoute,
 	expandViewBoxForRects,
 	resolvePipeLabelPlacements,
 	resolveViewBox,
+	resolveZonePlates,
 	samplePipeRoute,
 } from "./geometry.js";
 import { resolvePalette } from "./palettes.js";
@@ -21,6 +23,7 @@ import type {
 	AxonSpec,
 	AxonStage,
 	AxonViewBoxObject,
+	AxonZone,
 	RisographPalette,
 } from "./types.js";
 
@@ -302,6 +305,17 @@ export function computeStableViewBox(
 	if (spec.viewBox) return base;
 
 	const extraRects: AxonRect[] = [];
+	const zonePlates: ZonePlateGeometry[] = resolveZonePlates(
+		spec.zones,
+		prismMap,
+		allPrisms,
+	);
+	const zoneLabelObstacles: AxonRect[] = [];
+	for (const plate of zonePlates) {
+		extraRects.push(plate.boundsRect, plate.labelPlacement.rect);
+		zoneLabelObstacles.push(plate.labelPlacement.rect);
+	}
+
 	const staticRoutes = new Map<string, PipeRouteGeometry>();
 	for (const pipe of spec.pipes) {
 		const fromPrism = prismMap.get(pipe.from);
@@ -325,11 +339,70 @@ export function computeStableViewBox(
 		spec.pipes,
 		staticRoutes,
 		allPrisms,
+		zoneLabelObstacles,
 	);
 	for (const placement of staticLabels.values()) {
 		extraRects.push(placement.rect);
 	}
 	return expandViewBoxForRects(base, extraRects, 28);
+}
+
+export interface ResolvedZoneColors {
+	fill: string;
+	lip: string;
+	stroke: string;
+	labelBg: string;
+	labelText: string;
+	labelBorder: string;
+	fillOpacity: number;
+	lipOpacity: number;
+}
+
+export function resolveZoneColors(
+	zone: AxonZone,
+	customPalettes: Record<string, Partial<RisographPalette>> | undefined,
+	themeName: ResolvedAxonTheme["name"],
+): ResolvedZoneColors {
+	if (themeName === "print") {
+		return {
+			fill: "#111111",
+			lip: "#111111",
+			stroke: "#111111",
+			labelBg: "#FFFFFF",
+			labelText: "#111111",
+			labelBorder: "#111111",
+			fillOpacity: 0.045,
+			lipOpacity: 0.12,
+		};
+	}
+
+	const pal = resolvePalette(zone.palette ?? "ink", customPalettes);
+	const accent = zone.color ?? (zone.palette ? pal.tagBg : "#3D5163");
+	const fill = zone.color ?? (zone.palette ? pal.left : "#3D5163");
+
+	if (themeName === "dark") {
+		return {
+			fill,
+			lip: accent,
+			stroke: zone.color ?? (zone.palette ? pal.left : "#64748B"),
+			labelBg: "#1A1F2B",
+			labelText: zone.color ?? (zone.palette ? pal.left : "#E2E8F0"),
+			labelBorder: zone.color ?? (zone.palette ? pal.left : "#64748B"),
+			fillOpacity: 0.14,
+			lipOpacity: 0.24,
+		};
+	}
+
+	return {
+		fill,
+		lip: accent,
+		stroke: accent,
+		labelBg: zone.color ? "#FFFFFF" : pal.tagBg,
+		labelText: zone.color ? zone.color : pal.tagText,
+		labelBorder: zone.color ? zone.color : "#1E120D",
+		fillOpacity: 0.13,
+		lipOpacity: 0.22,
+	};
 }
 
 export function resolveShadowFlood(resolvedTheme: ResolvedAxonTheme): {

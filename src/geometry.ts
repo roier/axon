@@ -5,6 +5,7 @@ import type {
 	AxonShapeCount,
 	AxonViewBox,
 	AxonViewBoxObject,
+	AxonZone,
 } from "./types.js";
 
 export interface IsoPoint {
@@ -92,6 +93,26 @@ export interface PipeLabelPlacement {
 	rect: AxonRect;
 	width: number;
 	height: number;
+}
+
+export interface ZonePlateGeometry {
+	zone: AxonZone;
+	/** 4 isometric floor diamond/parallelogram vertices ordered [north, east, south, west] */
+	corners: [IsoPoint, IsoPoint, IsoPoint, IsoPoint];
+	/** Closed SVG path for the top surface of the isometric floor plate */
+	surfacePath: string;
+	/** Left front 3D plinth lip path (west -> south) */
+	leftLipPath: string;
+	/** Right front 3D plinth lip path (south -> east) */
+	rightLipPath: string;
+	/** Outer bounding box covering the floor plate and 3D plinth lip */
+	boundsRect: AxonRect;
+	/** Isometric area proxy used for descending depth-layer sorting (outer zones beneath nested zones) */
+	area: number;
+	/** Resolved collision-free label pill placement */
+	labelPlacement: PipeLabelPlacement;
+	/** Formatted label text ("Label" or "Label · Subtitle") */
+	displayLabel: string;
 }
 
 /** Standard 2:1 isometric projection basis vectors */
@@ -1252,17 +1273,20 @@ function makeCenteredRect(
 
 /**
  * Resolves collision-free label placements for all labeled pipes against every
- * visible node prism, badge, subtitle, and previously placed pipe label.
+ * visible node prism, badge, subtitle, optional extra obstacles (e.g. zone labels),
+ * and previously placed pipe labels.
  */
 export function resolvePipeLabelPlacements(
 	pipes: AxonPipe[],
 	routes: Map<string, PipeRouteGeometry>,
 	obstaclePrisms: PrismGeometry[],
+	extraObstacles: AxonRect[] = [],
 ): Map<string, PipeLabelPlacement> {
 	const placements = new Map<string, PipeLabelPlacement>();
-	const obstacleRects = obstaclePrisms.flatMap((prism) =>
-		computeNodeObstacleRects(prism, 6),
-	);
+	const obstacleRects = [
+		...obstaclePrisms.flatMap((prism) => computeNodeObstacleRects(prism, 6)),
+		...extraObstacles,
+	];
 	const placedRects: AxonRect[] = [];
 
 	const candidateTs = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.2, 0.8];
@@ -1373,6 +1397,224 @@ export function resolvePipeLabelPlacements(
 	}
 
 	return placements;
+}
+
+const DEFAULT_ZONE_PADDING_GRID = 0.48;
+const ZONE_GRID_TO_ISO_PX = 68;
+const ZONE_PLINTH_LIP_PX = 5;
+
+function isoFromOblique(s1: number, s2: number): IsoPoint {
+	return {
+		x: round1(s2 - s1),
+		y: round1((s1 + s2) / 2),
+	};
+}
+
+function estimateZoneLabelSize(displayLabel: string): {
+	width: number;
+	height: number;
+} {
+	return {
+		width: Math.max(70, Math.ceil(displayLabel.length * 6.2 + 22)),
+		height: 20,
+	};
+}
+
+/**
+ * Computes the 2:1 isometric floor plate polygon, 3D plinth lip paths, and a
+ * collision-free perimeter label placement for a single `AxonZone`.
+ */
+export function computeZonePlateGeometry(
+	zone: AxonZone,
+	prismMap: Map<string, PrismGeometry>,
+	obstaclePrisms: PrismGeometry[] = [],
+	placedLabelRects: AxonRect[] = [],
+): ZonePlateGeometry | null {
+	let minS1 = Number.POSITIVE_INFINITY;
+	let maxS1 = Number.NEGATIVE_INFINITY;
+	let minS2 = Number.POSITIVE_INFINITY;
+	let maxS2 = Number.NEGATIVE_INFINITY;
+	let count = 0;
+
+	for (const nodeId of zone.nodes) {
+		const prism = prismMap.get(nodeId);
+		if (!prism) continue;
+		count += 1;
+
+		const yBase = prism.center.y + prism.visualHeight;
+		const { x: cx } = prism.center;
+		const { w, d, node } = prism;
+		const baseCorners: IsoPoint[] = [
+			{ x: cx, y: yBase - d },
+			{ x: cx + w, y: yBase },
+			{ x: cx, y: yBase + d + (node.subtitle ? 12 : 0) },
+			{ x: cx - w, y: yBase },
+		];
+		for (const pt of baseCorners) {
+			const s1 = pt.y - 0.5 * pt.x;
+			const s2 = pt.y + 0.5 * pt.x;
+			if (s1 < minS1) minS1 = s1;
+			if (s1 > maxS1) maxS1 = s1;
+			if (s2 < minS2) minS2 = s2;
+			if (s2 > maxS2) maxS2 = s2;
+		}
+	}
+
+	if (count === 0) return null;
+
+	const paddingGrid = Math.max(0.15, zone.padding ?? DEFAULT_ZONE_PADDING_GRID);
+	const padS = paddingGrid * ZONE_GRID_TO_ISO_PX;
+	minS1 -= padS;
+	maxS1 += padS;
+	minS2 -= padS;
+	maxS2 += padS;
+
+	const north = isoFromOblique(minS1, minS2);
+	const east = isoFromOblique(minS1, maxS2);
+	const south = isoFromOblique(maxS1, maxS2);
+	const west = isoFromOblique(maxS1, minS2);
+	const corners: [IsoPoint, IsoPoint, IsoPoint, IsoPoint] = [
+		north,
+		east,
+		south,
+		west,
+	];
+
+	const surfacePath = `M ${north.x} ${north.y} L ${east.x} ${east.y} L ${south.x} ${south.y} L ${west.x} ${west.y} Z`;
+	const lipY = (pt: IsoPoint) => round1(pt.y + ZONE_PLINTH_LIP_PX);
+	const leftLipPath = `M ${west.x} ${west.y} L ${south.x} ${south.y} L ${south.x} ${lipY(south)} L ${west.x} ${lipY(west)} Z`;
+	const rightLipPath = `M ${south.x} ${south.y} L ${east.x} ${east.y} L ${east.x} ${lipY(east)} L ${south.x} ${lipY(south)} Z`;
+
+	const xs = corners.map((c) => c.x);
+	const ys = corners.map((c) => c.y);
+	const minX = Math.min(...xs);
+	const maxX = Math.max(...xs);
+	const minY = Math.min(...ys);
+	const maxY = Math.max(...ys) + ZONE_PLINTH_LIP_PX;
+	const boundsRect: AxonRect = {
+		x: minX,
+		y: minY,
+		width: round1(maxX - minX),
+		height: round1(maxY - minY),
+	};
+
+	const area = round1((maxS1 - minS1) * (maxS2 - minS2));
+	const displayLabel = zone.subtitle
+		? `${zone.label} · ${zone.subtitle}`
+		: zone.label;
+	const { width, height } = estimateZoneLabelSize(displayLabel);
+
+	const obstacleRects = obstaclePrisms.flatMap((prism) =>
+		computeNodeObstacleRects(prism, 6),
+	);
+
+	const edges: Array<{
+		from: IsoPoint;
+		to: IsoPoint;
+		normal: IsoPoint;
+		edgeBias: number;
+	}> = [
+		{ from: west, to: north, normal: getFaceNormal("nw"), edgeBias: 0 },
+		{ from: west, to: south, normal: getFaceNormal("sw"), edgeBias: 6 },
+		{ from: north, to: east, normal: getFaceNormal("ne"), edgeBias: 12 },
+		{ from: south, to: east, normal: getFaceNormal("se"), edgeBias: 18 },
+	];
+	const ts = [0.5, 0.32, 0.68, 0.18, 0.82];
+	const offsets = [14, 24, 0, 36];
+
+	let bestPoint: IsoPoint = {
+		x: round1((west.x + north.x) / 2 + edges[0].normal.x * 14),
+		y: round1((west.y + north.y) / 2 + edges[0].normal.y * 14),
+	};
+	let bestRect = makeCenteredRect(bestPoint, width, height);
+	let bestScore = Number.POSITIVE_INFINITY;
+
+	for (const edge of edges) {
+		for (const t of ts) {
+			const anchorX = edge.from.x + (edge.to.x - edge.from.x) * t;
+			const anchorY = edge.from.y + (edge.to.y - edge.from.y) * t;
+			for (const offset of offsets) {
+				const pt: IsoPoint = {
+					x: round1(anchorX + edge.normal.x * offset),
+					y: round1(anchorY + edge.normal.y * offset),
+				};
+				const rect = makeCenteredRect(pt, width, height);
+				let penalty = 0;
+
+				for (const obs of obstacleRects) {
+					const overlap = rectIntersectionArea(rect, obs);
+					if (overlap > 0) {
+						penalty += 10000 + overlap * 12;
+					}
+				}
+				const padded = inflateRect(rect, 4);
+				for (const placed of placedLabelRects) {
+					const overlap = rectIntersectionArea(padded, placed);
+					if (overlap > 0) {
+						penalty += 8000 + overlap * 12;
+					}
+				}
+
+				const score =
+					penalty +
+					edge.edgeBias +
+					Math.abs(t - 0.5) * 18 +
+					Math.abs(offset - 14) * 0.4;
+				if (score < bestScore) {
+					bestScore = score;
+					bestPoint = pt;
+					bestRect = rect;
+				}
+			}
+		}
+	}
+
+	return {
+		zone,
+		corners,
+		surfacePath,
+		leftLipPath,
+		rightLipPath,
+		boundsRect,
+		area,
+		labelPlacement: {
+			point: bestPoint,
+			rect: bestRect,
+			width,
+			height,
+		},
+		displayLabel,
+	};
+}
+
+/**
+ * Resolves all isometric zone plates for a spec, sorted from largest enclosing
+ * footprint to smallest nested footprint so nested zones layer cleanly.
+ */
+export function resolveZonePlates(
+	zones: AxonZone[] | undefined,
+	prismMap: Map<string, PrismGeometry>,
+	obstaclePrisms: PrismGeometry[] = [],
+): ZonePlateGeometry[] {
+	if (!zones || zones.length === 0) return [];
+	const results: ZonePlateGeometry[] = [];
+	const placedLabelRects: AxonRect[] = [];
+
+	for (const zone of zones) {
+		const plate = computeZonePlateGeometry(
+			zone,
+			prismMap,
+			obstaclePrisms,
+			placedLabelRects,
+		);
+		if (!plate) continue;
+		placedLabelRects.push(plate.labelPlacement.rect);
+		results.push(plate);
+	}
+
+	// Largest outer zones first so smaller nested zones render cleanly on top
+	results.sort((a, b) => b.area - a.area);
+	return results;
 }
 
 /**

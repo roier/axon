@@ -19,6 +19,8 @@ import type {
 	AxonTheme,
 	AxonThemeTokens,
 	AxonViewBox,
+	AxonZone,
+	AxonZoneBorderStyle,
 	RisographPalette,
 } from "./types.js";
 
@@ -37,6 +39,11 @@ const VALID_PIPE_TRANSPORTS = new Set<AxonPipeTransport>([
 	"packet",
 ]);
 const VALID_METRIC_TONES = new Set<AxonMetricTone>(["good", "warn", "neutral"]);
+const VALID_ZONE_BORDER_STYLES = new Set<AxonZoneBorderStyle>([
+	"dashed",
+	"solid",
+	"dotted",
+]);
 const VALID_THEME_TOKEN_KEYS = new Set<string>(THEME_TOKEN_KEYS);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -758,6 +765,135 @@ function validateStages(
 	return { stages };
 }
 
+function validateZones(
+	rawZones: unknown,
+	nodeIds: Set<string>,
+	customPalettes?: Record<string, Partial<RisographPalette>>,
+): { zones?: AxonZone[]; error?: string } {
+	if (rawZones === undefined) return {};
+	if (!Array.isArray(rawZones)) {
+		return { error: 'Invalid "zones": expected an array of zone objects.' };
+	}
+
+	const zones: AxonZone[] = [];
+	const zoneIds = new Set<string>();
+
+	for (let i = 0; i < rawZones.length; i += 1) {
+		const raw = rawZones[i];
+		if (!isRecord(raw)) {
+			return { error: `Invalid zone at index ${i}: expected an object.` };
+		}
+		if (!isNonEmptyString(raw.id)) {
+			return {
+				error: `Invalid zone at index ${i}: "id" must be a non-empty string.`,
+			};
+		}
+		const id = raw.id.trim();
+		if (zoneIds.has(id)) {
+			return { error: `Duplicate zone id "${id}". Zone IDs must be unique.` };
+		}
+		if (!isNonEmptyString(raw.label)) {
+			return {
+				error: `Invalid zone "${id}": "label" must be a non-empty string.`,
+			};
+		}
+		if (!Array.isArray(raw.nodes) || raw.nodes.length === 0) {
+			return {
+				error: `Invalid zone "${id}": "nodes" must be a non-empty array of node IDs.`,
+			};
+		}
+		const zoneNodeIds: string[] = [];
+		const seenZoneNodes = new Set<string>();
+		for (const item of raw.nodes) {
+			if (!isNonEmptyString(item)) {
+				return {
+					error: `Invalid zone "${id}": "nodes" entries must be non-empty strings.`,
+				};
+			}
+			const trimmed = item.trim();
+			if (!nodeIds.has(trimmed)) {
+				return {
+					error: `Invalid zone "${id}": references unknown node "${trimmed}".`,
+				};
+			}
+			if (!seenZoneNodes.has(trimmed)) {
+				seenZoneNodes.add(trimmed);
+				zoneNodeIds.push(trimmed);
+			}
+		}
+
+		let palette: string | undefined;
+		if (raw.palette !== undefined) {
+			if (!isNonEmptyString(raw.palette)) {
+				return {
+					error: `Invalid zone "${id}": "palette" must be a non-empty string.`,
+				};
+			}
+			const paletteName = raw.palette.trim();
+			if (
+				!isBuiltInPalette(paletteName) &&
+				!(
+					customPalettes &&
+					Object.prototype.hasOwnProperty.call(customPalettes, paletteName)
+				)
+			) {
+				return {
+					error: `Invalid zone "${id}": unknown palette "${paletteName}". Use a built-in preset or define it in "palettes".`,
+				};
+			}
+			palette = paletteName;
+		}
+
+		if (raw.color !== undefined && !isNonEmptyString(raw.color)) {
+			return {
+				error: `Invalid zone "${id}": "color" must be a non-empty CSS color string.`,
+			};
+		}
+
+		let borderStyle: AxonZoneBorderStyle | undefined;
+		if (raw.borderStyle !== undefined) {
+			if (
+				typeof raw.borderStyle !== "string" ||
+				!VALID_ZONE_BORDER_STYLES.has(
+					raw.borderStyle.trim() as AxonZoneBorderStyle,
+				)
+			) {
+				return {
+					error: `Invalid zone "${id}": "borderStyle" must be "dashed", "solid", or "dotted".`,
+				};
+			}
+			borderStyle = raw.borderStyle.trim() as AxonZoneBorderStyle;
+		}
+
+		if (raw.padding !== undefined) {
+			if (
+				typeof raw.padding !== "number" ||
+				!Number.isFinite(raw.padding) ||
+				raw.padding < 0.15 ||
+				raw.padding > 3
+			) {
+				return {
+					error: `Invalid zone "${id}": "padding" must be a finite number between 0.15 and 3.`,
+				};
+			}
+		}
+
+		zoneIds.add(id);
+		zones.push({
+			id,
+			label: raw.label.trim(),
+			subtitle: isNonEmptyString(raw.subtitle) ? raw.subtitle.trim() : undefined,
+			nodes: zoneNodeIds,
+			palette,
+			color: isNonEmptyString(raw.color) ? raw.color.trim() : undefined,
+			borderStyle,
+			padding: raw.padding,
+		});
+	}
+
+	return { zones };
+}
+
 /**
  * Validates and normalizes a raw parsed object into a verified `AxonSpec`.
  * Contains zero YAML parser code so tree-shaken bundles stay minimal.
@@ -791,6 +927,15 @@ export function validateAxonSpec(raw: unknown): AxonParseResult {
 		return { error: nodesCheck.error ?? "Invalid nodes." };
 	}
 
+	const zonesCheck = validateZones(
+		raw.zones,
+		nodesCheck.nodeIds,
+		palCheck.palettes,
+	);
+	if (zonesCheck.error) {
+		return { error: zonesCheck.error };
+	}
+
 	const pipesCheck = validatePipes(raw.pipes, nodesCheck.nodeIds);
 	if (pipesCheck.error || !pipesCheck.pipes || !pipesCheck.pipeIds) {
 		return { error: pipesCheck.error ?? "Invalid pipes." };
@@ -816,6 +961,7 @@ export function validateAxonSpec(raw: unknown): AxonParseResult {
 			animation: animCheck.animation,
 			palettes: palCheck.palettes,
 			nodes: nodesCheck.nodes,
+			zones: zonesCheck.zones,
 			pipes: pipesCheck.pipes,
 			stages: stagesCheck.stages,
 		},

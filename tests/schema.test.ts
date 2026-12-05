@@ -267,6 +267,17 @@ describe("axon.schema.json (JSON Schema Draft 2020-12)", () => {
 					y: 0,
 				},
 			],
+			zones: [
+				{
+					id: "vpc",
+					label: "Private VPC",
+					subtitle: "10.0.0.0/16",
+					nodes: ["edge", "db"],
+					palette: "ocean",
+					borderStyle: "dashed",
+					padding: 0.5,
+				},
+			],
 			pipes: [
 				{
 					id: "edge-db",
@@ -368,6 +379,27 @@ describe("axon.schema.json (JSON Schema Draft 2020-12)", () => {
 			validateAgainstSchema(schema, schema, {
 				...validBase,
 				palettes: { ocean: { top: "#E0F7FA" } },
+			}).length,
+		).toBeGreaterThan(0);
+
+		expect(
+			validateAgainstSchema(schema, schema, {
+				...validBase,
+				zones: [{ id: "z1", label: "Zone", nodes: [] }],
+			}).length,
+		).toBeGreaterThan(0);
+
+		expect(
+			validateAgainstSchema(schema, schema, {
+				...validBase,
+				zones: [
+					{
+						id: "z1",
+						label: "Zone",
+						nodes: ["a"],
+						borderStyle: "double",
+					},
+				],
 			}).length,
 		).toBeGreaterThan(0);
 	});

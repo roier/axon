@@ -31,6 +31,7 @@ Write clean architecture diagrams in YAML or JSON, step through migrations and f
 - **Built-In Themes & Custom Tokens** — Switch seamlessly between `light` (warm Risograph `#FFF9D9`), `dark` (deep obsidian `#12151C` with crisp luminous ink strokes), `print` (high-contrast monochrome editorial), or pass custom `AxonThemeTokens`.
 - **Customizable Animations** — Configure `crisp`, `smooth`, `dramatic`, or `none` motion presets plus drop duration, stagger, distance, exponential ease-out curves, pipe packet speed, and spotlight dimming opacity — always honoring `prefers-reduced-motion`.
 - **Architectural Isometric Shapes (`shape` & `count`)** — Model real infrastructure visually with 5 Risograph silhouettes: `cube` (services/gateways), `cylinder` (databases/storage), `stack` (2–4 auto-scaled replica wafers), `shard` (2–4 partitioned slices), and `cluster` (2–4 raised PoP/mesh sub-cubes on a plinth).
+- **Declarative Isometric Zone Plates (`zones`)** — Group nodes onto labeled 2:1 isometric floor plates (`Edge PoP`, `Production VPC`, `Availability Zone`) with 3D Risograph plinth lips, `dashed | solid | dotted` borders, descending-area nesting, and collision-free perimeter labels rendered beneath pipes and prisms.
 - **Dead-Center Front-Face Ports & Perspective Rear Entries** — Outgoing pipes on visible front walls (`se` / `sw`) mount onto a crisp circular origin socket dead-center on the face (adapted to `cube`, `cylinder`, `stack` middle wafer, `shard` middle slice, and `cluster` base plinth), while rear-face (`nw` / `ne`) entries tuck cleanly behind the isometric silhouette with zero arrowheads or floating rim dots.
 - **Node Lifecycle Animations (`legacyNodes` & `destroyedNodes`)** — Transition services into `legacyNodes` (smooth muted Risograph settle + subtle diagonal top-face hatch) or decommission them via `destroyedNodes` with configurable `destroyEffect` (`shatter`, `collapse`, or `dissolve`) that leaves behind a clean dashed `DECOMMISSIONED` ghost footprint on the isometric grid.
 - **Risograph 3-Face Shading** — 8 curated printmaking palettes (`vermilion`, `cobalt`, `emerald`, `plum`, `amber`, `ink`, `danger`, `standby`) plus per-spec custom palette overrides.
@@ -361,9 +362,32 @@ stages:
     activePipes: [edge-ssr, ssr-db]
 ```
 
+### 7. Declarative Isometric Zone Plates (`zones`)
+
+Group nodes into labeled architectural boundaries (`Edge PoP`, `VPC`, `Subnet`, `Availability Zone`) on the isometric floor beneath pipes and prisms. Nested zones automatically sort largest-first so inner subnets layer cleanly on top of outer VPC plates, and zone label pills automatically avoid prisms, subtitles, and pipe labels:
+
+```yaml
+zones:
+  - id: prod-vpc
+    label: Production VPC
+    subtitle: 10.20.0.0/16
+    nodes: [ssr, db, analytics]
+    palette: ink
+    borderStyle: dashed
+    padding: 0.65
+  - id: data-subnet
+    label: Data Subnet
+    nodes: [db, analytics]
+    palette: emerald
+    borderStyle: solid
+    padding: 0.38
+```
+
+You can also author zones with compile-time node ID and palette checking via `createAxonBuilder().zone({ ... })` or `defineAxonSpec({ zones: [...] })`.
+
 ---
 
-### 7. CLI Static SVG Exporter (`npx @roier/axon render`)
+### 8. CLI Static SVG Exporter (`npx @roier/axon render`)
 
 Export any YAML or JSON Axon spec into a standalone, self-contained `<svg>` file with embedded theme styles, Risograph paper backdrop, all 5 shapes, dead-center front-face origin ports, hidden rear-face entries, zero arrows, and collision-free labels — ideal for READMEs, RFCs, and slide decks:
 
@@ -405,7 +429,7 @@ const svg = renderStaticSvg(HEADLESS_MIGRATION_YAML, {
 
 ---
 
-### 8. Tree-Shaken Core Bundle (`@roier/axon/core`)
+### 9. Tree-Shaken Core Bundle (`@roier/axon/core`)
 
 If your React application authors diagrams in TypeScript (`createAxonBuilder` / `defineAxonSpec`) or passes pre-parsed JSON `AxonSpec` objects, import from **`@roier/axon/core`** to omit the bundled `yaml` parser and built-in YAML examples completely (saving **240+ KiB raw**):
 
@@ -434,7 +458,7 @@ export function LeanDiagram() {
 
 ---
 
-### 9. VS Code YAML / JSON Autocomplete (`axon.schema.json`)
+### 10. VS Code YAML / JSON Autocomplete (`axon.schema.json`)
 
 Axon publishes a strict **JSON Schema Draft 2020-12** at [`axon.schema.json`](./axon.schema.json) (also exported as `@roier/axon/schema`).
 
@@ -456,7 +480,7 @@ Or bind it locally in **JSON** specs:
 
 ---
 
-### 10. Keyboard Navigation & Accessibility
+### 11. Keyboard Navigation & Accessibility
 
 `<AxonMap />` supports full keyboard operation and screen-reader announcements out of the box:
 
@@ -468,7 +492,7 @@ Or bind it locally in **JSON** specs:
 
 ---
 
-### 11. Optional `Tono` Sound Integration
+### 12. Optional `Tono` Sound Integration
 
 Connect Axon's `onSoundEvent` callback to **[Tono](https://github.com/roier/tono)** (or any Web Audio engine) for crisp tactile audio feedback:
 
@@ -520,6 +544,7 @@ export function TactileDiagram() {
 | `animation` | `AxonAnimationConfig` | No | Motion preset (`crisp`, `smooth`, `dramatic`, `none`) and timing overrides |
 | `palettes` | `Record<string, Partial<RisographPalette>>` | No | Override built-ins or define custom palettes |
 | `nodes` | `AxonNode[]` | Yes | Prisms placed on the `2:1` isometric `(x, y)` grid |
+| `zones` | `AxonZone[]` | No | Labeled isometric floor plates grouping nodes (`VPC`, `Edge PoP`, `Subnet`) |
 | `pipes` | `AxonPipe[]` | No | Directional `flow`, elevated `redirect`, or `sync` connectors |
 | `stages` | `AxonStage[]` | Yes | Ordered narrative steps controlling active, standby, and danger states |
 

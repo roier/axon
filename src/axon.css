@@ -463,6 +463,21 @@
 	transition: none;
 }
 
+/* Declarative Isometric Zone Floor Plates */
+
+.axon-zone-plate {
+	pointer-events: none;
+	transition: opacity 0.28s ease;
+}
+
+.axon-zone-plate--inactive {
+	opacity: 0.36;
+}
+
+.axon-zone-plate--dimmed {
+	opacity: 0.42;
+}
+
 /* Isometric Node States & Drop-In Motion (strictly zero hitbox shift on :hover) */
 
 .axon-node-shell {
@@ -1229,6 +1244,7 @@
 .axon-root[data-motion="off"] .axon-zoom-btn,
 .axon-root[data-motion="off"] .axon-zoom-readout,
 .axon-root[data-motion="off"] .axon-zoom-group,
+.axon-root[data-motion="off"] .axon-zone-plate,
 .axon-root[data-motion="off"] .axon-node-shell,
 .axon-root[data-motion="off"] .axon-spotlight,
 .axon-root[data-motion="off"] .axon-face,
@@ -1272,6 +1288,7 @@
 	.axon-zoom-btn,
 	.axon-zoom-readout,
 	.axon-zoom-group,
+	.axon-zone-plate,
 	.axon-node-shell,
 	.axon-node-ghost,
 	.axon-ghost-footprint,

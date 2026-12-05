@@ -216,6 +216,27 @@ export interface ResolvedAxonAnimation {
 	spotlightDimOpacity: number;
 }
 
+export type AxonZoneBorderStyle = "dashed" | "solid" | "dotted";
+
+export interface AxonZone {
+	/** Unique zone identifier */
+	id: string;
+	/** Label displayed on the isometric zone floor plate (e.g. "Edge PoP", "VPC us-east-1") */
+	label: string;
+	/** Optional secondary CIDR, region, or tier note shown alongside the zone label */
+	subtitle?: string;
+	/** Node IDs grouped onto this isometric floor plate */
+	nodes: string[];
+	/** Optional Risograph palette name used to tint the zone plate and label */
+	palette?: AxonPaletteName;
+	/** Optional custom stroke/accent CSS color override */
+	color?: string;
+	/** Floor plate border style (default: "dashed") */
+	borderStyle?: AxonZoneBorderStyle;
+	/** Isometric floor padding around enclosed nodes in grid units (default: 0.48) */
+	padding?: number;
+}
+
 export interface AxonSpec {
 	/** Architecture map title */
 	title: string;
@@ -231,6 +252,8 @@ export interface AxonSpec {
 	palettes?: Record<string, Partial<RisographPalette>>;
 	/** Isometric nodes placed on the 2:1 grid */
 	nodes: AxonNode[];
+	/** Optional labeled isometric floor plates grouping nodes (e.g. VPC, Edge PoP, AZ) */
+	zones?: AxonZone[];
 	/** Directional pipes connecting nodes */
 	pipes: AxonPipe[];
 	/** Ordered storytelling stages */

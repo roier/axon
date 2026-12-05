@@ -8,6 +8,7 @@ import type {
 	AxonStageMetric,
 	AxonTheme,
 	AxonViewBox,
+	AxonZone,
 	BuiltInPaletteName,
 	RisographPalette,
 } from "./types.js";
@@ -50,6 +51,19 @@ export interface AxonPipeInput<
 	readonly id: TId;
 	readonly from: NoInfer<TNodeId>;
 	readonly to: NoInfer<TNodeId>;
+}
+
+/**
+ * Strongly-typed isometric floor zone input constrained to registered node IDs and palettes.
+ */
+export interface AxonZoneInput<
+	TId extends string = string,
+	TNodeId extends string = string,
+	TPaletteName extends string = BuiltInPaletteName,
+> extends Omit<AxonZone, "id" | "nodes" | "palette"> {
+	readonly id: TId;
+	readonly nodes: ReadonlyArray<NoInfer<TNodeId>>;
+	readonly palette?: NoInfer<TPaletteName>;
 }
 
 /**
@@ -115,6 +129,15 @@ export interface DefineAxonSpecInput<
 			readonly metrics?: Readonly<Record<string, string>>;
 		}
 	>;
+	readonly zones?: ReadonlyArray<
+		Omit<AxonZone, "id" | "nodes" | "palette"> & {
+			readonly id: string;
+			readonly nodes: ReadonlyArray<NoInfer<TNodeId>>;
+			readonly palette?:
+				| BuiltInPaletteName
+				| (keyof NoInfer<TPalettes> & string);
+		}
+	>;
 	readonly pipes?: ReadonlyArray<
 		Omit<AxonPipe, "id" | "from" | "to"> & {
 			readonly id: TPipeId;
@@ -150,6 +173,7 @@ interface BuilderState {
 	readonly meta?: AxonBuilderMeta;
 	readonly palettes: Readonly<Record<string, Partial<RisographPalette>>>;
 	readonly nodes: ReadonlyArray<AxonNode>;
+	readonly zones: ReadonlyArray<AxonZone>;
 	readonly pipes: ReadonlyArray<AxonPipe>;
 	readonly stages: ReadonlyArray<AxonStage>;
 }
@@ -174,6 +198,7 @@ export class AxonBuilder<
 		this.#state = state ?? {
 			palettes: {},
 			nodes: [],
+			zones: [],
 			pipes: [],
 			stages: [],
 		};
@@ -243,6 +268,22 @@ export class AxonBuilder<
 	}
 
 	/**
+	 * Groups already-registered nodes onto a labeled isometric floor plate zone.
+	 */
+	zone<const TId extends string>(
+		zone: AxonZoneInput<TId, TNodeId, TPaletteName>,
+	): AxonBuilder<TNodeId, TPipeId, TPaletteName, TStageId> {
+		const normalized: AxonZone = {
+			...zone,
+			nodes: [...zone.nodes],
+		};
+		return new AxonBuilder({
+			...this.#state,
+			zones: [...this.#state.zones, normalized],
+		});
+	}
+
+	/**
 	 * Adds a storytelling stage referencing only registered node and pipe IDs.
 	 */
 	stage<const TId extends string>(
@@ -280,6 +321,7 @@ export class AxonBuilder<
 		}
 
 		const hasPalettes = Object.keys(this.#state.palettes).length > 0;
+		const hasZones = this.#state.zones.length > 0;
 		const candidate: AxonSpec = {
 			title: meta.title,
 			subtitle: meta.subtitle,
@@ -291,6 +333,12 @@ export class AxonBuilder<
 				...n,
 				metrics: n.metrics ? { ...n.metrics } : undefined,
 			})),
+			zones: hasZones
+				? this.#state.zones.map((z) => ({
+						...z,
+						nodes: [...z.nodes],
+					}))
+				: undefined,
 			pipes: this.#state.pipes.map((p) => ({ ...p })),
 			stages: this.#state.stages.map((s) => ({
 				...s,
@@ -352,6 +400,12 @@ export function defineAxonSpec<
 			...node,
 			metrics: node.metrics ? { ...node.metrics } : undefined,
 		})),
+		zones: spec.zones
+			? spec.zones.map((zone) => ({
+					...zone,
+					nodes: [...zone.nodes],
+				}))
+			: undefined,
 		pipes: (spec.pipes ?? []).map((pipe) => ({ ...pipe })),
 		stages: spec.stages.map((stage) => ({
 			...stage,

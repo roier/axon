@@ -40,6 +40,13 @@
         "$ref": "#/$defs/AxonNode"
       }
     },
+    "zones": {
+      "type": "array",
+      "description": "Optional labeled isometric floor plates grouping nodes (e.g., VPC, Edge PoP, Availability Zone).",
+      "items": {
+        "$ref": "#/$defs/AxonZone"
+      }
+    },
     "pipes": {
       "type": "array",
       "description": "Directional pipes connecting isometric nodes.",
@@ -510,6 +517,54 @@
           "items": {
             "$ref": "#/$defs/AxonStageMetric"
           }
+        }
+      }
+    },
+    "AxonZone": {
+      "type": "object",
+      "required": ["id", "label", "nodes"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Unique zone identifier."
+        },
+        "label": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Zone title rendered on the isometric floor plate badge."
+        },
+        "subtitle": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Optional CIDR, region, or tier note appended to the zone label."
+        },
+        "nodes": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Node IDs enclosed by this isometric floor plate.",
+          "items": {
+            "$ref": "#/$defs/NonEmptyString"
+          }
+        },
+        "palette": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Optional built-in or custom Risograph palette name used to tint the zone."
+        },
+        "color": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Optional custom CSS stroke/accent color override."
+        },
+        "borderStyle": {
+          "type": "string",
+          "enum": ["dashed", "solid", "dotted"],
+          "default": "dashed",
+          "description": "Floor plate perimeter border style."
+        },
+        "padding": {
+          "type": "number",
+          "minimum": 0.15,
+          "maximum": 3,
+          "default": 0.48,
+          "description": "Extra isometric floor padding around enclosed nodes in grid units."
         }
       }
     }

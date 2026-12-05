@@ -114,6 +114,79 @@ describe("createAxonBuilder (fluent strongly-typed builder)", () => {
 		expect(parseAxonSpec(spec).error).toBeUndefined();
 	});
 
+	it("supports strongly-typed .zone() floor plates on AxonBuilder and defineAxonSpec", () => {
+		const built = createAxonBuilder({ title: "VPC Topology" })
+			.palette("ocean", OCEAN_PALETTE)
+			.node({ id: "edge", title: "Edge", palette: "vermilion", x: 0, y: 0 })
+			.node({ id: "app", title: "App", palette: "ocean", x: 1.5, y: 0 })
+			.node({ id: "db", title: "DB", palette: "emerald", shape: "cylinder", x: 3, y: 0 })
+			.pipe({ id: "edge-app", from: "edge", to: "app", label: "HTTPS" })
+			.pipe({ id: "app-db", from: "app", to: "db", kind: "sync" })
+			.zone({
+				id: "edge-pop",
+				label: "Edge PoP",
+				nodes: ["edge"],
+				palette: "vermilion",
+				borderStyle: "dotted",
+			})
+			.zone({
+				id: "private-vpc",
+				label: "Private VPC",
+				subtitle: "10.0.0.0/16",
+				nodes: ["app", "db"],
+				palette: "ocean",
+				padding: 0.55,
+			})
+			.stage({
+				id: "steady",
+				label: "01 Steady",
+				headline: "Zones group nodes cleanly",
+				summary: "Traffic enters Edge PoP and reaches the private VPC.",
+				activeNodes: ["edge", "app", "db"],
+				activePipes: ["edge-app", "app-db"],
+			})
+			.build();
+
+		expect(built.zones).toHaveLength(2);
+		expect(built.zones?.[1]).toMatchObject({
+			id: "private-vpc",
+			label: "Private VPC",
+			subtitle: "10.0.0.0/16",
+			nodes: ["app", "db"],
+			palette: "ocean",
+			padding: 0.55,
+		});
+
+		const defined = defineAxonSpec({
+			title: "Defined Zones",
+			nodes: [
+				{ id: "ingress", title: "Ingress", palette: "cobalt", x: 0, y: 0 },
+				{ id: "worker", title: "Worker", palette: "emerald", x: 1.5, y: 0 },
+			],
+			zones: [
+				{
+					id: "cluster-zone",
+					label: "Compute Zone",
+					nodes: ["ingress", "worker"],
+					borderStyle: "solid",
+				},
+			],
+			stages: [
+				{
+					id: "s1",
+					label: "01",
+					headline: "Active",
+					summary: "Cluster active.",
+					activeNodes: ["ingress", "worker"],
+					activePipes: [],
+				},
+			],
+		});
+
+		expect(defined.zones?.[0].borderStyle).toBe("solid");
+		expect(parseAxonSpec(defined).error).toBeUndefined();
+	});
+
 	it("is immutable across branches and supports initialMeta shorthand", () => {
 		const base = createAxonBuilder({ title: "Base Graph" })
 			.node({ id: "a", title: "Node A", palette: "cobalt", x: 0, y: 0 })
@@ -503,6 +576,52 @@ function _compileTimeTypeSafetyChecks() {
 				headline: "H",
 				summary: "S",
 				activeNodes: ["db"],
+				activePipes: [],
+			},
+		],
+	});
+
+	// 14. Invalid zone node references, palettes, and borderStyle in builder & defineAxonSpec
+	twoNodes.zone({
+		id: "bad-zone-node",
+		label: "Bad Zone",
+		// @ts-expect-error "ghost" is not a registered node ID
+		nodes: ["alpha", "ghost"],
+	});
+	twoNodes.zone({
+		id: "bad-zone-palette",
+		label: "Bad Zone Palette",
+		nodes: ["alpha"],
+		// @ts-expect-error "neon" is not a registered palette
+		palette: "neon",
+	});
+	twoNodes.zone({
+		id: "bad-zone-border",
+		label: "Bad Zone Border",
+		nodes: ["beta"],
+		// @ts-expect-error "double" is not a valid AxonZoneBorderStyle
+		borderStyle: "double",
+	});
+	defineAxonSpec({
+		title: "Invalid Zone Define",
+		nodes: [{ id: "only", title: "Only", palette: "cobalt", x: 0, y: 0 }],
+		zones: [
+			{
+				id: "z1",
+				label: "Zone",
+				// @ts-expect-error "missing" is not in nodes
+				nodes: ["only", "missing"],
+				// @ts-expect-error "unknown" is not a valid palette
+				palette: "unknown",
+			},
+		],
+		stages: [
+			{
+				id: "s1",
+				label: "01",
+				headline: "H",
+				summary: "S",
+				activeNodes: ["only"],
 				activePipes: [],
 			},
 		],

@@ -10,6 +10,7 @@ import {
 	resolveAnimationConfig,
 } from "./animations.js";
 import {
+	type AxonRect,
 	type IsoPoint,
 	type PipeLabelPlacement,
 	type PipeRouteGeometry,
@@ -18,6 +19,7 @@ import {
 	computePrismGeometry,
 	computeShapeMetrics,
 	resolvePipeLabelPlacements,
+	resolveZonePlates,
 	sortNodesIsometric,
 } from "./geometry.js";
 import { RISOGRAPH_PALETTES, resolvePalette } from "./palettes.js";
@@ -41,6 +43,7 @@ import {
 	resolvePipeColor,
 	resolveShadowFlood,
 	resolveStageIndex,
+	resolveZoneColors,
 } from "./renderPrimitives.js";
 import { resolveTheme } from "./themes.js";
 import type {
@@ -1471,6 +1474,16 @@ function AxonMapCanvas({
 		return map;
 	}, [allPrisms, prismMap, spec.pipes, visiblePrisms]);
 
+	const zonePlates = useMemo(
+		() => resolveZonePlates(spec.zones, prismMap, allPrisms),
+		[allPrisms, prismMap, spec.zones],
+	);
+
+	const zoneLabelObstacles = useMemo<AxonRect[]>(
+		() => zonePlates.map((plate) => plate.labelPlacement.rect),
+		[zonePlates],
+	);
+
 	const pipeLabelPlacements = useMemo(() => {
 		const activePipes = spec.pipes.filter((p) => activePipeSet.has(p.id));
 		const inactivePipes = spec.pipes.filter((p) => !activePipeSet.has(p.id));
@@ -1479,6 +1492,7 @@ function AxonMapCanvas({
 			activePipes,
 			pipeRoutes,
 			obstacles,
+			zoneLabelObstacles,
 		);
 		if (inactivePipes.length === 0) return activePlacements;
 
@@ -1486,13 +1500,21 @@ function AxonMapCanvas({
 			inactivePipes,
 			pipeRoutes,
 			allPrisms,
+			zoneLabelObstacles,
 		);
 		const combined = new Map<string, PipeLabelPlacement>(activePlacements);
 		for (const [id, placement] of inactivePlacements) {
 			combined.set(id, placement);
 		}
 		return combined;
-	}, [activePipeSet, allPrisms, pipeRoutes, spec.pipes, visiblePrisms]);
+	}, [
+		activePipeSet,
+		allPrisms,
+		pipeRoutes,
+		spec.pipes,
+		visiblePrisms,
+		zoneLabelObstacles,
+	]);
 
 	// Compute stable viewBox across all stages, accounting for redirect arcs and labels
 	const viewBox = useMemo(
@@ -2695,6 +2717,98 @@ function AxonMapCanvas({
 								fill={`url(#${gridPatternId})`}
 								mask={`url(#${gridMaskId})`}
 							/>
+
+							{/* Declarative isometric zone floor plates rendered beneath pipes and prisms */}
+							{zonePlates.length > 0 ? (
+								<g className="axon-zones-layer">
+									{zonePlates.map((plate) => {
+										const colors = resolveZoneColors(
+											plate.zone,
+											spec.palettes,
+											resolvedTheme.name,
+										);
+										const hasLiveNode = plate.zone.nodes.some(
+											(id) => getNodeStatus(currentStage, id) !== "hidden",
+										);
+										const isZoneDimmed =
+											connectedNodeIds !== null &&
+											!plate.zone.nodes.some((id) => connectedNodeIds.has(id));
+										const borderStyle = plate.zone.borderStyle ?? "dashed";
+										const dashArray =
+											borderStyle === "solid"
+												? undefined
+												: borderStyle === "dotted"
+													? "2.5 4.5"
+													: "7 5";
+										const zoneClass = [
+											"axon-zone-plate",
+											!hasLiveNode ? "axon-zone-plate--inactive" : "",
+											isZoneDimmed ? "axon-zone-plate--dimmed" : "",
+										]
+											.filter(Boolean)
+											.join(" ");
+
+										return (
+											<g
+												key={plate.zone.id}
+												className={zoneClass}
+												data-zone-id={plate.zone.id}
+												data-zone-active={hasLiveNode ? "true" : "false"}
+											>
+												<path
+													d={plate.leftLipPath}
+													fill={colors.lip}
+													fillOpacity={colors.lipOpacity}
+													stroke="none"
+												/>
+												<path
+													d={plate.rightLipPath}
+													fill={colors.lip}
+													fillOpacity={Math.min(0.36, colors.lipOpacity + 0.08)}
+													stroke="none"
+												/>
+												<path
+													d={plate.surfacePath}
+													fill={colors.fill}
+													fillOpacity={colors.fillOpacity}
+													stroke={colors.stroke}
+													strokeWidth={1.5}
+													strokeDasharray={dashArray}
+													strokeLinejoin="round"
+													className="axon-zone-surface"
+												/>
+												<g
+													className="axon-zone-label"
+													transform={`translate(${plate.labelPlacement.point.x}, ${plate.labelPlacement.point.y})`}
+												>
+													<rect
+														x={-plate.labelPlacement.width / 2}
+														y={-plate.labelPlacement.height / 2}
+														width={plate.labelPlacement.width}
+														height={plate.labelPlacement.height}
+														rx={6}
+														fill={colors.labelBg}
+														stroke={colors.labelBorder}
+														strokeWidth={1.25}
+													/>
+													<text
+														x={0}
+														y={3.2}
+														textAnchor="middle"
+														fontFamily={SVG_MONO_FONT}
+														fontSize="8.5"
+														fontWeight="700"
+														letterSpacing="0.03em"
+														fill={colors.labelText}
+													>
+														{plate.displayLabel}
+													</text>
+												</g>
+											</g>
+										);
+									})}
+								</g>
+							) : null}
 
 							{/* All pipes rendered behind prisms so rear-face (nw / ne) entries tuck naturally behind perspective */}
 							<g className="axon-pipes-layer">

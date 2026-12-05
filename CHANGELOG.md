@@ -4,6 +4,16 @@ All notable changes to **@roier/axon** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] — 2026-12-05
+
+### Added
+- **Declarative Isometric Zone Plates (`zones`)**:
+  - Added `AxonZone` and `AxonZoneBorderStyle` (`"dashed" | "solid" | "dotted"`) on `AxonSpec.zones`, supporting `id`, `label`, optional `subtitle` (e.g. CIDR or region), `nodes`, `palette`, `color`, `borderStyle`, and `padding`.
+  - Implemented `computeZonePlateGeometry()` and `resolveZonePlates()` in `src/geometry.ts` projecting exact 2:1 isometric floor parallelograms with subtle 3D plinth lips around grouped nodes, descending area depth sorting so nested zones (e.g. VPC enclosing Data Subnet) layer cleanly, and collision-free perimeter label pills that avoid all prisms, badges, subtitles, sibling zone labels, and pipe labels.
+  - Updated `computeStableViewBox()` and `resolvePipeLabelPlacements()` in `src/renderPrimitives.ts` and `src/geometry.ts` so zone plates and their labels never clip or overlap pipe labels.
+  - Added compile-time typed `.zone()` method on `createAxonBuilder()` and `zones` support on `defineAxonSpec()` (`src/builder.ts`), strict runtime validation in `src/validate.ts`, and `AxonZone` schema definitions in `axon.schema.json`.
+  - Rendered `<g class="axon-zones-layer">` beneath `.axon-pipes-layer` and `.axon-nodes-layer` in both `<AxonMap />` (`src/AxonMapCore.tsx` + `src/axon.css`) and `renderStaticSvg()` (`src/renderStaticSvg.ts`), including spotlight dimming and inactive-stage muting across `light`, `dark`, and `print` themes.
+
 ## [1.4.1] — 2026-12-03
 
 ### Fixed
