@@ -18,6 +18,7 @@ import {
 	computePipeRoute,
 	computePrismGeometry,
 	computeShapeMetrics,
+	getTopFaceTitleY,
 	resolvePipeLabelPlacements,
 	resolveZonePlates,
 	samplePipeRoute,
@@ -1137,12 +1138,7 @@ function RisographPrism({
 		shape === "cylinder"
 			? cy - d * 0.88 - 16
 			: cy - d - topLift - 16;
-	const titleY =
-		shape === "cluster"
-			? cy + d * 0.44
-			: hasTopPacketPad
-				? cy + 13
-				: cy + 4;
+	const titleY = getTopFaceTitleY(prism, hasTopPacketPad);
 	const subtitleY =
 		shape === "cylinder"
 			? cy + d * 0.88 + visualHeight + 18

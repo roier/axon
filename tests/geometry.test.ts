@@ -11,6 +11,8 @@ import {
 	computePrismGeometry,
 	getFaceNormal,
 	getTopFaceCenter,
+	getTopFacePadAnchor,
+	getTopFaceTitleY,
 	getVisiblePortSockets,
 	isoPipePoints,
 	isoRoundedPath,
@@ -156,16 +158,32 @@ describe("isometric projection & geometry", () => {
 				const to = prisms.get(pipe.to)!;
 				const route = computePipeRoute(pipe, from, to, allPrisms);
 
-				// Every overhead curve (redirect or UDP/packet) launches and lands at exact top-face centers
+				// Every overhead curve (redirect or UDP/packet) launches and lands at the balanced top-face pad anchor
 				expect(route.startSocket.side).toBe("top");
 				expect(route.endSocket.side).toBe("top");
-				expect(route.start).toEqual(getTopFaceCenter(from));
-				expect(route.end).toEqual(getTopFaceCenter(to));
+				expect(route.start).toEqual(getTopFacePadAnchor(from));
+				expect(route.end).toEqual(getTopFacePadAnchor(to));
 				expect(route.controlPoint).toBeDefined();
 				expect(route.controlPoint!.y).toBeLessThan(
 					Math.min(route.start.y, route.end.y) - 80,
 				);
 				expect(Number.isFinite(route.endAngleDeg)).toBe(true);
+
+				// Non-cluster titled entities lift the dot above center.y and balance [dot + gap + title] around center.y
+				for (const endpoint of [from, to]) {
+					const pad = getTopFacePadAnchor(endpoint);
+					const titleY = getTopFaceTitleY(endpoint, true);
+					if (endpoint.shape !== "cluster") {
+						expect(pad.y).toBeLessThan(endpoint.center.y);
+						const dotTop = pad.y - 4.9;
+						const dotBottom = pad.y + 4.9;
+						const titleCapTop = titleY - 8.2;
+						expect(titleCapTop - dotBottom).toBeGreaterThanOrEqual(7);
+						expect(Math.abs((dotTop + titleY) / 2 - endpoint.center.y)).toBeLessThan(1);
+					} else {
+						expect(pad).toEqual(getTopFaceCenter(endpoint));
+					}
+				}
 			}
 		}
 	});

@@ -5,6 +5,7 @@ import {
 	computePipeRoute,
 	computePrismGeometry,
 	computeShapeMetrics,
+	getTopFaceTitleY,
 	resolvePipeLabelPlacements,
 	resolveZonePlates,
 	samplePipeRoute,
@@ -739,12 +740,7 @@ export function renderStaticSvg(
 			node.title.length > 18 ? "9.8" : node.title.length > 14 ? "10.5" : "11.4";
 		const badgeY =
 			shape === "cylinder" ? cy - d * 0.88 - 16 : cy - d - topLift - 16;
-		const titleY =
-			shape === "cluster"
-				? cy + d * 0.44
-				: topPacketPadNodeIds.has(node.id)
-					? cy + 13
-					: cy + 4;
+		const titleY = getTopFaceTitleY(prism, topPacketPadNodeIds.has(node.id));
 		const subtitleY =
 			shape === "cylinder"
 				? cy + d * 0.88 + visualHeight + 18

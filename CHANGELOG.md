@@ -4,6 +4,13 @@ All notable changes to **@roier/axon** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.2] — 2026-12-06
+
+### Fixed
+- **Balanced Top-Face Pad & Title Centering (`getTopFacePadAnchor()`, `getTopFaceTitleY()`)**:
+  - When a non-cluster entity displays a top-face title alongside an overhead launch/landing dot (redirect arcs or UDP/packet launches), shifted the dot anchor upward (`cy - 8` on standard prisms) and paired it with `titleY = cy + 13` so there is ~7.9px of crisp vertical breathing space between the dot and the title letters while keeping the combined `[dot + gap + title]` composition vertically centered on the top diamond (`~24px` top and bottom margins).
+  - Kept cluster and untitled entities anchored at the raw geometric top-face center `getTopFaceCenter()`.
+
 ## [1.6.1] — 2026-12-06
 
 ### Added

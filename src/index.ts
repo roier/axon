@@ -63,6 +63,8 @@ export {
 	getFaceNormal,
 	getOuterRimPorts,
 	getTopFaceCenter,
+	getTopFacePadAnchor,
+	getTopFaceTitleY,
 	getVisiblePortSockets,
 	isoPipePoints,
 	isoRoundedPath,

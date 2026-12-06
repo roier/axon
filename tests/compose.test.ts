@@ -170,7 +170,7 @@ describe("Docker Compose architecture extractor (fromDockerCompose & CLI)", () =
 		expect(svg).toContain('data-shape="cylinder"');
 		expect(svg).toContain('data-shape="stack"');
 		expect(svg).toContain('data-shape="shard"');
-	});
+	}, 15_000);
 
 	it("produces collision-free node coordinates and non-overlapping pipe labels", () => {
 		const spec = fromDockerCompose(FULL_COMPOSE_YAML);

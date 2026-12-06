@@ -164,6 +164,41 @@ export function getTopFaceCenter(prism: PrismGeometry): IsoPoint {
 	};
 }
 
+/**
+ * Returns the overhead arc / packet launch & landing pad anchor on a prism's top face.
+ * When a non-cluster entity renders a top-face title, shifts the dot upward so the
+ * combined `[dot + gap + title]` composition sits vertically centered on the top diamond
+ * with generous breathing room between the dot and the title letters.
+ */
+export function getTopFacePadAnchor(prism: PrismGeometry): IsoPoint {
+	if (prism.shape === "cluster" || prism.node.title.trim().length === 0) {
+		return getTopFaceCenter(prism);
+	}
+	const lift = Math.min(8, Math.max(5, round2(prism.d * 0.22)));
+	return {
+		x: round2(prism.center.x),
+		y: round2(prism.center.y - lift),
+	};
+}
+
+/**
+ * Returns the baseline Y coordinate for a prism's top-face title text, vertically
+ * balanced with `getTopFacePadAnchor()` when an overhead pad is present.
+ */
+export function getTopFaceTitleY(
+	prism: PrismGeometry,
+	hasTopPad: boolean,
+): number {
+	if (prism.shape === "cluster") {
+		return round2(prism.center.y + prism.d * 0.44);
+	}
+	if (hasTopPad && prism.node.title.trim().length > 0) {
+		const lift = Math.min(8, Math.max(5, round2(prism.d * 0.22)));
+		return round2(prism.center.y + lift + 5);
+	}
+	return round2(prism.center.y + 4);
+}
+
 function round2(n: number): number {
 	return Number(n.toFixed(2));
 }
@@ -1493,8 +1528,8 @@ function buildOverheadArcRoute(
 	from: PrismGeometry,
 	to: PrismGeometry,
 ): PipeRouteGeometry {
-	const start = getTopFaceCenter(from);
-	const end = getTopFaceCenter(to);
+	const start = getTopFacePadAnchor(from);
+	const end = getTopFacePadAnchor(to);
 	const dx = end.x - start.x;
 	const dy = end.y - start.y;
 	const dist = Math.hypot(dx, dy);
