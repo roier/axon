@@ -26,7 +26,32 @@ export type BuiltInPaletteName =
 	| "danger"
 	| "standby";
 
-export type AxonPaletteName = BuiltInPaletteName | (string & {});
+export type BrandPaletteName =
+	| "redis"
+	| "valkey"
+	| "rabbitmq"
+	| "kafka"
+	| "redpanda"
+	| "nats"
+	| "postgres"
+	| "mysql"
+	| "mongodb"
+	| "clickhouse"
+	| "nginx"
+	| "traefik"
+	| "caddy"
+	| "minio"
+	| "elastic"
+	| "grafana"
+	| "prometheus"
+	| "memcached"
+	| "supabase"
+	| "cloudflare";
+
+export type AxonPaletteName =
+	| BuiltInPaletteName
+	| BrandPaletteName
+	| (string & {});
 
 export type AxonNodeShape =
 	| "cube"

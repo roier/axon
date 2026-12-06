@@ -4,6 +4,14 @@ All notable changes to **@roier/axon** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.1] — 2026-12-06
+
+### Added
+- **Default Technology Brand Palettes (`BRAND_PALETTES` & `inferBrandPalette()`)**:
+  - Added 20 built-in Risograph 3-face brand palettes (`redis`, `rabbitmq`, `postgres`, `nginx`, `minio`, `kafka`, `redpanda`, `nats`, `valkey`, `mysql`, `mongodb`, `clickhouse`, `traefik`, `caddy`, `elastic`, `grafana`, `prometheus`, `memcached`, `supabase`, `cloudflare`) exported from `@roier/axon` and `@roier/axon/core`.
+  - Differentiated iconic orange/red-orange services by default — **Redis** renders in fiery Redis red-orange (`#E6372C`) while **RabbitMQ** renders in warm tangerine orange (`#FF7A1A`), **PostgreSQL** in steel blue (`#4B7FA8`), **NGINX** in emerald green (`#009639`), and **MinIO** in ruby-magenta (`#D63653`).
+  - Wired `inferBrandPalette()` into `fromDockerCompose()`, `resolvePalette()`, `validateAxonSpec()`, `createAxonBuilder()`, `defineAxonSpec()`, and `axon.schema.json`.
+
 ## [1.6.0] — 2026-12-06
 
 ### Added

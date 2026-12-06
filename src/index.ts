@@ -89,8 +89,13 @@ export {
 	type ZonePlateGeometry,
 } from "./geometry.js";
 export {
+	BRAND_PALETTES,
+	BRAND_PALETTE_NAMES,
 	BUILT_IN_PALETTE_NAMES,
+	inferBrandPalette,
+	isBrandPalette,
 	isBuiltInPalette,
+	isKnownPalette,
 	resolvePalette,
 } from "./palettes.js";
 export { parseAxonSpec } from "./parser.js";
@@ -135,6 +140,7 @@ export type {
 	AxonZone,
 	AxonZoneBorderStyle,
 	AxonZoneShape,
+	BrandPaletteName,
 	BuiltInPaletteName,
 	BuiltInThemeName,
 	ResolvedAxonAnimation,

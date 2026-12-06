@@ -87,6 +87,32 @@
         "standby"
       ]
     },
+    "BrandPaletteName": {
+      "type": "string",
+      "description": "Default Risograph brand palettes for iconic infrastructure services.",
+      "enum": [
+        "redis",
+        "valkey",
+        "rabbitmq",
+        "kafka",
+        "redpanda",
+        "nats",
+        "postgres",
+        "mysql",
+        "mongodb",
+        "clickhouse",
+        "nginx",
+        "traefik",
+        "caddy",
+        "minio",
+        "elastic",
+        "grafana",
+        "prometheus",
+        "memcached",
+        "supabase",
+        "cloudflare"
+      ]
+    },
     "RisographPalette": {
       "type": "object",
       "description": "Full 6-token Risograph 3-face shading palette required for custom palette keys.",
@@ -321,6 +347,7 @@
           "description": "Built-in Risograph palette name or custom palette key defined in palettes.",
           "anyOf": [
             { "$ref": "#/$defs/BuiltInPaletteName" },
+            { "$ref": "#/$defs/BrandPaletteName" },
             { "$ref": "#/$defs/NonEmptyString" }
           ]
         },

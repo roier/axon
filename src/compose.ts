@@ -4,6 +4,7 @@ import {
 	computePrismGeometry,
 	rectsIntersect,
 } from "./geometry.js";
+import { inferBrandPalette } from "./palettes.js";
 import type {
 	AxonNode,
 	AxonNodeShape,
@@ -15,6 +16,7 @@ import type {
 	AxonStage,
 	AxonTheme,
 	AxonZone,
+	BrandPaletteName,
 	BuiltInPaletteName,
 } from "./types.js";
 import { validateAxonSpec } from "./validate.js";
@@ -122,7 +124,7 @@ interface NormalizedService {
 	role: ServiceRole;
 	shape: AxonNodeShape;
 	count?: AxonShapeCount;
-	palette: BuiltInPaletteName;
+	palette: BuiltInPaletteName | BrandPaletteName;
 	badge: string;
 }
 
@@ -510,17 +512,18 @@ function inferServiceClassification(
 	role: ServiceRole;
 	shape: AxonNodeShape;
 	count?: AxonShapeCount;
-	palette: BuiltInPaletteName;
+	palette: BuiltInPaletteName | BrandPaletteName;
 	badge: string;
 } {
 	const signal = `${name} ${image ?? ""}`.toLowerCase();
+	const brandPalette = inferBrandPalette(signal);
 	const isReplicated = replicas >= 2 || deployMode === "global";
 
 	if (matchesKeyword(signal, DATABASE_KEYWORDS) || /\bdb\b/.test(signal)) {
 		return {
 			role: "database",
 			shape: "cylinder",
-			palette: "emerald",
+			palette: brandPalette ?? "emerald",
 			badge: "DATABASE",
 		};
 	}
@@ -529,7 +532,7 @@ function inferServiceClassification(
 		return {
 			role: "cache",
 			shape: "cylinder",
-			palette: "amber",
+			palette: brandPalette ?? "amber",
 			badge: "CACHE",
 		};
 	}
@@ -542,7 +545,7 @@ function inferServiceClassification(
 			role: "queue",
 			shape: "stack",
 			count: isReplicated ? clampShapeCount(replicas) : 3,
-			palette: "plum",
+			palette: brandPalette ?? "plum",
 			badge: "BROKER",
 		};
 	}
@@ -555,7 +558,7 @@ function inferServiceClassification(
 			role: "storage",
 			shape: "shard",
 			count: isReplicated ? clampShapeCount(replicas) : 3,
-			palette: "amber",
+			palette: brandPalette ?? "amber",
 			badge: "STORAGE",
 		};
 	}
@@ -566,7 +569,7 @@ function inferServiceClassification(
 				role: "worker",
 				shape: "cluster",
 				count: clampShapeCount(replicas),
-				palette: "plum",
+				palette: brandPalette ?? "plum",
 				badge: `${replicas}X WORKER`,
 			};
 		}
@@ -574,7 +577,7 @@ function inferServiceClassification(
 			role: "worker",
 			shape: "stack",
 			count: 3,
-			palette: "plum",
+			palette: brandPalette ?? "plum",
 			badge: "WORKER",
 		};
 	}
@@ -585,7 +588,7 @@ function inferServiceClassification(
 			role: isIngress ? "ingress" : "api",
 			shape: "cluster",
 			count: clampShapeCount(replicas),
-			palette: isIngress ? "vermilion" : "cobalt",
+			palette: brandPalette ?? (isIngress ? "vermilion" : "cobalt"),
 			badge: `${deployMode === "global" ? "GLOBAL" : `${replicas}X`} CLUSTER`,
 		};
 	}
@@ -594,7 +597,7 @@ function inferServiceClassification(
 		return {
 			role: "ingress",
 			shape: "cube",
-			palette: "vermilion",
+			palette: brandPalette ?? "vermilion",
 			badge: "GATEWAY",
 		};
 	}
@@ -603,7 +606,7 @@ function inferServiceClassification(
 		return {
 			role: "observability",
 			shape: "cube",
-			palette: "ink",
+			palette: brandPalette ?? "ink",
 			badge: "TELEMETRY",
 		};
 	}
@@ -612,7 +615,7 @@ function inferServiceClassification(
 		return {
 			role: "web",
 			shape: "cube",
-			palette: "cobalt",
+			palette: brandPalette ?? "cobalt",
 			badge: "FRONTEND",
 		};
 	}
@@ -623,7 +626,7 @@ function inferServiceClassification(
 			role: "storage",
 			shape: "shard",
 			count: 3,
-			palette: "amber",
+			palette: brandPalette ?? "amber",
 			badge: "STORAGE",
 		};
 	}
@@ -631,7 +634,7 @@ function inferServiceClassification(
 	return {
 		role: "api",
 		shape: "cube",
-		palette: "cobalt",
+		palette: brandPalette ?? "cobalt",
 		badge: "SERVICE",
 	};
 }

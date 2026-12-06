@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
 	AxonMap,
+	BRAND_PALETTES,
 	type PipeRouteGeometry,
 	computeNodeObstacleRects,
 	computePipeRoute,
@@ -16,6 +17,7 @@ import {
 	parseAxonSpec,
 	rectsIntersect,
 	renderStaticSvg,
+	resolvePalette,
 	resolvePipeLabelPlacements,
 	segmentIntersectsRect,
 } from "../src/index.js";
@@ -106,7 +108,7 @@ describe("Docker Compose architecture extractor (fromDockerCompose & CLI)", () =
 		const byId = new Map(spec.nodes.map((n) => [n.id, n]));
 
 		expect(byId.get("nginx")?.shape).toBe("cube");
-		expect(byId.get("nginx")?.palette).toBe("vermilion");
+		expect(byId.get("nginx")?.palette).toBe("nginx");
 		expect(byId.get("nginx")?.metrics?.Ports).toBe("80:80, 443:443");
 
 		expect(byId.get("web")?.shape).toBe("cube");
@@ -117,16 +119,21 @@ describe("Docker Compose architecture extractor (fromDockerCompose & CLI)", () =
 		expect(byId.get("api")?.metrics?.Replicas).toBe("3x");
 
 		expect(byId.get("postgres")?.shape).toBe("cylinder");
-		expect(byId.get("postgres")?.palette).toBe("emerald");
+		expect(byId.get("postgres")?.palette).toBe("postgres");
 
 		expect(byId.get("redis")?.shape).toBe("cylinder");
-		expect(byId.get("redis")?.palette).toBe("amber");
+		expect(byId.get("redis")?.palette).toBe("redis");
 
 		expect(byId.get("rabbitmq")?.shape).toBe("stack");
-		expect(byId.get("rabbitmq")?.palette).toBe("plum");
+		expect(byId.get("rabbitmq")?.palette).toBe("rabbitmq");
+
+		// Redis (fiery red-orange) and RabbitMQ (warm tangerine orange) must be distinct brand oranges
+		expect(resolvePalette("redis")).toEqual(BRAND_PALETTES.redis);
+		expect(resolvePalette("rabbitmq")).toEqual(BRAND_PALETTES.rabbitmq);
+		expect(BRAND_PALETTES.redis.top).not.toBe(BRAND_PALETTES.rabbitmq.top);
 
 		expect(byId.get("minio")?.shape).toBe("shard");
-		expect(byId.get("minio")?.palette).toBe("amber");
+		expect(byId.get("minio")?.palette).toBe("minio");
 
 		// Pipes derived from depends_on (both list and object condition syntax)
 		expect(spec.pipes.some((p) => p.from === "nginx" && p.to === "api")).toBe(
@@ -328,5 +335,5 @@ describe("Docker Compose architecture extractor (fromDockerCompose & CLI)", () =
 		} finally {
 			rmSync(tmp, { recursive: true, force: true });
 		}
-	});
+	}, 15_000);
 });

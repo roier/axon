@@ -9,9 +9,12 @@ import type {
 	AxonTheme,
 	AxonViewBox,
 	AxonZone,
+	BrandPaletteName,
 	BuiltInPaletteName,
 	RisographPalette,
 } from "./types.js";
+
+type KnownPaletteName = BuiltInPaletteName | BrandPaletteName;
 
 /**
  * Top-level metadata accepted by `createAxonBuilder().meta(...)`.
@@ -34,7 +37,7 @@ export interface AxonBuilderMeta {
  */
 export interface AxonNodeInput<
 	TId extends string = string,
-	TPaletteName extends string = BuiltInPaletteName,
+	TPaletteName extends string = KnownPaletteName,
 > extends Omit<AxonNode, "id" | "palette" | "metrics"> {
 	readonly id: TId;
 	readonly palette: NoInfer<TPaletteName>;
@@ -59,7 +62,7 @@ export interface AxonPipeInput<
 export interface AxonZoneInput<
 	TId extends string = string,
 	TNodeId extends string = string,
-	TPaletteName extends string = BuiltInPaletteName,
+	TPaletteName extends string = KnownPaletteName,
 > extends Omit<AxonZone, "id" | "nodes" | "palette"> {
 	readonly id: TId;
 	readonly nodes: ReadonlyArray<NoInfer<TNodeId>>;
@@ -101,7 +104,7 @@ export interface AxonStageInput<
 export type AxonPalettesRecord<
 	TPalettes extends Record<string, Partial<RisographPalette>>,
 > = {
-	[K in keyof TPalettes]: K extends BuiltInPaletteName
+	[K in keyof TPalettes]: K extends KnownPaletteName
 		? Partial<RisographPalette>
 		: RisographPalette;
 };
@@ -124,7 +127,7 @@ export interface DefineAxonSpecInput<
 		Omit<AxonNode, "id" | "palette" | "metrics"> & {
 			readonly id: TNodeId;
 			readonly palette:
-				| BuiltInPaletteName
+				| KnownPaletteName
 				| (keyof NoInfer<TPalettes> & string);
 			readonly metrics?: Readonly<Record<string, string>>;
 		}
@@ -134,7 +137,7 @@ export interface DefineAxonSpecInput<
 			readonly id: string;
 			readonly nodes: ReadonlyArray<NoInfer<TNodeId>>;
 			readonly palette?:
-				| BuiltInPaletteName
+				| KnownPaletteName
 				| (keyof NoInfer<TPalettes> & string);
 		}
 	>;
@@ -189,7 +192,7 @@ interface BuilderState {
 export class AxonBuilder<
 	TNodeId extends string = never,
 	TPipeId extends string = never,
-	TPaletteName extends string = BuiltInPaletteName,
+	TPaletteName extends string = KnownPaletteName,
 	TStageId extends string = never,
 > {
 	readonly #state: BuilderState;
@@ -225,7 +228,7 @@ export class AxonBuilder<
 	 */
 	palette<const TName extends string>(
 		name: TName,
-		definition: TName extends BuiltInPaletteName
+		definition: TName extends KnownPaletteName
 			? Partial<RisographPalette>
 			: RisographPalette,
 	): AxonBuilder<TNodeId, TPipeId, TPaletteName | TName, TStageId> {
@@ -367,8 +370,8 @@ export class AxonBuilder<
  */
 export function createAxonBuilder(
 	initialMeta?: AxonBuilderMeta,
-): AxonBuilder<never, never, BuiltInPaletteName, never> {
-	const builder = new AxonBuilder<never, never, BuiltInPaletteName, never>();
+): AxonBuilder<never, never, KnownPaletteName, never> {
+	const builder = new AxonBuilder<never, never, KnownPaletteName, never>();
 	return initialMeta ? builder.meta(initialMeta) : builder;
 }
 

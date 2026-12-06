@@ -1,5 +1,5 @@
 import { isAnimationPreset, isDestroyEffect } from "./animations.js";
-import { isBuiltInPalette } from "./palettes.js";
+import { isKnownPalette } from "./palettes.js";
 import { THEME_TOKEN_KEYS, isBuiltInTheme } from "./themes.js";
 import type {
 	AxonAnimationConfig,
@@ -284,7 +284,7 @@ function validatePalettes(value: unknown): {
 			}
 		}
 
-		if (!isBuiltInPalette(name)) {
+		if (!isKnownPalette(name)) {
 			const missing = allowedKeys.filter((k) => !palette[k]);
 			if (missing.length > 0) {
 				return {
@@ -342,7 +342,7 @@ function validateNodes(
 		}
 		const paletteName = raw.palette.trim();
 		if (
-			!isBuiltInPalette(paletteName) &&
+			!isKnownPalette(paletteName) &&
 			!(
 				customPalettes &&
 				Object.prototype.hasOwnProperty.call(customPalettes, paletteName)
@@ -862,7 +862,7 @@ function validateZones(
 			}
 			const paletteName = raw.palette.trim();
 			if (
-				!isBuiltInPalette(paletteName) &&
+				!isKnownPalette(paletteName) &&
 				!(
 					customPalettes &&
 					Object.prototype.hasOwnProperty.call(customPalettes, paletteName)

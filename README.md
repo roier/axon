@@ -591,6 +591,10 @@ export function TactileDiagram() {
 | `danger` | `#FDECEB` | `#F5B4B0` | `#C8281D` | Bottlenecks, legacy silos, failure states |
 | `standby` | `#F4EFE6` | `#DFD5C5` | `#9D8E7A` | Draining or deprecated components |
 
+### Default Infrastructure Brand Palettes (`BRAND_PALETTES`)
+
+Axon also ships 20 curated Risograph brand palettes that can be used directly in `palette:` (and are inferred automatically by `fromDockerCompose()`): `redis` (`#E6372C`), `rabbitmq` (`#FF7A1A`), `postgres` (`#4B7FA8`), `nginx` (`#009639`), `minio` (`#D63653`), `kafka`, `redpanda`, `nats`, `valkey`, `mysql`, `mongodb`, `clickhouse`, `traefik`, `caddy`, `elastic`, `grafana`, `prometheus`, `memcached`, `supabase`, and `cloudflare`.
+
 ### Built-In Examples
 
 All 3 examples live in [`examples/`](./examples) and are exported from `@roier/axon`:
