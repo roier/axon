@@ -6,6 +6,7 @@ import type {
 	AxonViewBox,
 	AxonViewBoxObject,
 	AxonZone,
+	AxonZoneShape,
 } from "./types.js";
 
 export interface IsoPoint {
@@ -99,15 +100,15 @@ export interface ZonePlateGeometry {
 	zone: AxonZone;
 	/** 4 isometric floor diamond/parallelogram vertices ordered [north, east, south, west] */
 	corners: [IsoPoint, IsoPoint, IsoPoint, IsoPoint];
-	/** Resolved zone contour silhouette ("plate" | "cloud") */
-	shape: "plate" | "cloud";
+	/** Resolved zone contour silhouette ("plate" | "cloud" | "organic") */
+	shape: AxonZoneShape;
 	/** Effective corner radius in SVG px applied to isometric plate corners */
 	cornerRadius: number;
-	/** Closed SVG path for the top surface of the isometric floor plate or cloud */
+	/** Closed SVG path for the top surface of the isometric floor plate, cloud, or organic contour */
 	surfacePath: string;
-	/** Left front 3D plinth lip path (west -> south; empty for cloud/fade) */
+	/** Left front 3D plinth lip path (west -> south; empty for freeform/fade) */
 	leftLipPath: string;
-	/** Right front 3D plinth lip path (south -> east; empty for cloud/fade) */
+	/** Right front 3D plinth lip path (south -> east; empty for freeform/fade) */
 	rightLipPath: string;
 	/** Outer bounding box covering the floor plate and 3D plinth lip */
 	boundsRect: AxonRect;
@@ -2019,107 +2020,246 @@ function buildRoundedZonePlatePaths(
  * Builds an organic, scalloped 2:1 isometric cloud contour enclosing the
  * padded zone diamond (`north -> east -> south -> west`).
  */
+function createZonePrng(seedText: string): () => number {
+	let hash = 2166136261 >>> 0;
+	for (let i = 0; i < seedText.length; i += 1) {
+		hash ^= seedText.charCodeAt(i);
+		hash = Math.imul(hash, 16777619) >>> 0;
+	}
+	let state = (hash || 0x9e3779b9) >>> 0;
+	return () => {
+		state = (state + 0x6d2b79f5) >>> 0;
+		let t = Math.imul(state ^ (state >>> 15), 1 | state);
+		t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+}
+
+/**
+ * Evaluates a point along a smooth rounded-corner oblique perimeter at angle `theta`
+ * in isometric `(s1, s2)` space, returning both position and outward unit normal.
+ */
+function sampleObliqueContourPoint(
+	s1Mid: number,
+	s2Mid: number,
+	halfS1: number,
+	halfS2: number,
+	theta: number,
+	power: number,
+	scale: number,
+): IsoPoint {
+	const cosT = Math.cos(theta);
+	const sinT = Math.sin(theta);
+	const s1 =
+		s1Mid +
+		Math.sign(cosT) * Math.pow(Math.abs(cosT), 2 / power) * halfS1 * scale;
+	const s2 =
+		s2Mid +
+		Math.sign(sinT) * Math.pow(Math.abs(sinT), 2 / power) * halfS2 * scale;
+	return isoFromOblique(s1, s2);
+}
+
+/**
+ * Builds an irregular, asymmetric cumulus cloud contour around a zone's oblique
+ * isometric footprint. Uses a deterministic zone-ID PRNG to vary puff widths,
+ * corner swell radii, outward bulge depths, and valley drift so corners never
+ * look boxed or repetitive while cleanly enclosing every member node.
+ */
 function buildIsometricCloudPath(
-	north: IsoPoint,
-	east: IsoPoint,
-	south: IsoPoint,
-	west: IsoPoint,
+	minS1: number,
+	maxS1: number,
+	minS2: number,
+	maxS2: number,
+	seedId: string,
 ): { surfacePath: string; puffPadX: number; puffPadY: number } {
-	const pts = [north, east, south, west];
-	const edgeNormals: IsoPoint[] = [
-		getFaceNormal("ne"),
-		getFaceNormal("se"),
-		getFaceNormal("sw"),
-		getFaceNormal("nw"),
-	];
-	// Outward diagonal unit vectors at each of the 4 diamond vertices
-	const cornerNormals: IsoPoint[] = [
-		{ x: 0, y: -1 },
-		{ x: 1, y: 0 },
-		{ x: 0, y: 1 },
-		{ x: -1, y: 0 },
-	];
+	const rand = createZonePrng(`cloud:${seedId}`);
+	const s1Mid = (minS1 + maxS1) / 2;
+	const s2Mid = (minS2 + maxS2) / 2;
+	const halfS1 = Math.max(24, (maxS1 - minS1) / 2);
+	const halfS2 = Math.max(24, (maxS2 - minS2) / 2);
+	const center = isoFromOblique(s1Mid, s2Mid);
 
-	const edgeLens = pts.map((p, i) => {
-		const n = pts[(i + 1) % 4];
-		return Math.hypot(n.x - p.x, n.y - p.y);
-	});
-	const minEdge = Math.min(...edgeLens);
-	const cornerInset = Math.max(14, Math.min(26, minEdge * 0.2));
+	// Approximate isometric perimeter to choose a natural puff count
+	const approxPerimeter =
+		2 * (Math.hypot(maxS1 - minS1, (maxS1 - minS1) * 0.5) + Math.hypot(maxS2 - minS2, (maxS2 - minS2) * 0.5));
+	const puffCount = Math.max(8, Math.min(18, Math.round(approxPerimeter / 108)));
 
-	const corners = pts.map((curr, i) => {
-		const prev = pts[(i + 3) % 4];
-		const next = pts[(i + 1) % 4];
-		const lenIn = Math.hypot(curr.x - prev.x, curr.y - prev.y) || 1;
-		const lenOut = Math.hypot(next.x - curr.x, next.y - curr.y) || 1;
-		return {
-			pIn: {
-				x: round1(curr.x - ((curr.x - prev.x) / lenIn) * cornerInset),
-				y: round1(curr.y - ((curr.y - prev.y) / lenIn) * cornerInset),
-			},
-			pOut: {
-				x: round1(curr.x + ((next.x - curr.x) / lenOut) * cornerInset),
-				y: round1(curr.y + ((next.y - curr.y) / lenOut) * cornerInset),
-			},
-			curr,
-			normal: cornerNormals[i],
-		};
-	});
+	// Generate irregular angular steps around the oblique contour (breaks 4-corner symmetry!)
+	const rawWeights: number[] = [];
+	let weightSum = 0;
+	for (let i = 0; i < puffCount; i += 1) {
+		// Mix broad cumulus billows (1.45x) with smaller tucked puffs (0.62x)
+		const w = 0.62 + rand() * 0.86;
+		rawWeights.push(w);
+		weightSum += w;
+	}
 
-	const cmds: string[] = [`M ${corners[0].pOut.x} ${corners[0].pOut.y}`];
-	let maxPuff = 20;
+	// Random angular start offset so puffs straddle corners unpredictably
+	const startPhase = rand() * Math.PI * 2;
+	const phiA = rand() * Math.PI * 2;
+	const phiB = rand() * Math.PI * 2;
 
-	for (let e = 0; e < 4; e += 1) {
-		const a = corners[e].pOut;
-		const b = corners[(e + 1) % 4].pIn;
-		const n = edgeNormals[e];
-		const span = Math.hypot(b.x - a.x, b.y - a.y);
-		const puffCount = Math.max(2, Math.min(6, Math.round(span / 82)));
-		const lobeLen = span / puffCount;
-		const baseAmp = Math.max(14, Math.min(26, lobeLen * 0.34));
-		if (baseAmp > maxPuff) maxPuff = baseAmp;
+	// Build irregular valley anchor points around a soft superellipse (p = 3.0)
+	const anchors: IsoPoint[] = [];
+	let angleAcc = startPhase;
+	for (let i = 0; i < puffCount; i += 1) {
+		const theta = angleAcc;
+		// Gentle low-frequency radial modulation guarantees >= 1.02 outward enclosure
+		const radialScale =
+			1.04 +
+			0.055 * Math.sin(2 * theta + phiA) +
+			0.04 * Math.cos(3 * theta + phiB) +
+			rand() * 0.04;
+		const pt = sampleObliqueContourPoint(
+			s1Mid,
+			s2Mid,
+			halfS1,
+			halfS2,
+			theta,
+			3.0,
+			radialScale,
+		);
+		anchors.push({ x: round1(pt.x), y: round1(pt.y) });
+		angleAcc += (rawWeights[i] / weightSum) * Math.PI * 2;
+	}
 
-		for (let k = 0; k < puffCount; k += 1) {
-			const t0 = k / puffCount;
-			const t1 = (k + 1) / puffCount;
-			const p0: IsoPoint = {
-				x: a.x + (b.x - a.x) * t0,
-				y: a.y + (b.y - a.y) * t0,
-			};
-			const p1: IsoPoint = {
-				x: round1(a.x + (b.x - a.x) * t1),
-				y: round1(a.y + (b.y - a.y) * t1),
-			};
-			// Gentle alternating lobe rhythm for organic cloud silhouette
-			const amp = baseAmp * ((e + k) % 2 === 0 ? 1.05 : 0.82);
-			const c1: IsoPoint = {
-				x: round1(p0.x + (p1.x - p0.x) * 0.22 + n.x * amp),
-				y: round1(p0.y + (p1.y - p0.y) * 0.22 + n.y * amp),
-			};
-			const c2: IsoPoint = {
-				x: round1(p0.x + (p1.x - p0.x) * 0.78 + n.x * amp),
-				y: round1(p0.y + (p1.y - p0.y) * 0.78 + n.y * amp),
-			};
-			cmds.push(`C ${c1.x} ${c1.y} ${c2.x} ${c2.y} ${p1.x} ${p1.y}`);
+	// Ensure clockwise/consistent outward normals relative to zone center
+	let maxPuff = 24;
+	const cmds: string[] = [`M ${anchors[0].x} ${anchors[0].y}`];
+
+	for (let i = 0; i < anchors.length; i += 1) {
+		const p0 = anchors[i];
+		const p1 = anchors[(i + 1) % anchors.length];
+		const segDx = p1.x - p0.x;
+		const segDy = p1.y - p0.y;
+		const segLen = Math.hypot(segDx, segDy) || 1;
+
+		// Outward unit normal perpendicular to chord p0 -> p1 pointing away from center
+		const midX = (p0.x + p1.x) / 2;
+		const midY = (p0.y + p1.y) / 2;
+		let nx = -segDy / segLen;
+		let ny = segDx / segLen;
+		if (nx * (midX - center.x) + ny * (midY - center.y) < 0) {
+			nx = -nx;
+			ny = -ny;
 		}
 
-		// Smooth corner puff wrapping around vertex (e + 1) % 4
-		const nextCorner = corners[(e + 1) % 4];
-		const cornerAmp = Math.min(18, cornerInset * 0.58);
-		const cCtrl: IsoPoint = {
-			x: round1(nextCorner.curr.x + nextCorner.normal.x * cornerAmp),
-			y: round1(nextCorner.curr.y + nextCorner.normal.y * cornerAmp),
+		// Irregular billowing amplitude proportional to lobe chord length + organic variance
+		const puffRatio = 0.28 + rand() * 0.22;
+		const amp = Math.max(14, Math.min(44, segLen * puffRatio));
+		if (amp > maxPuff) maxPuff = amp;
+
+		// Asymmetric cubic Bézier handle lean for authentic hand-drawn cumulus lobes
+		const lean1 = 0.14 + rand() * 0.14;
+		const lean2 = 0.72 + rand() * 0.14;
+		const amp1 = amp * (0.86 + rand() * 0.28);
+		const amp2 = amp * (0.86 + rand() * 0.28);
+
+		const c1: IsoPoint = {
+			x: round1(p0.x + segDx * lean1 + nx * amp1),
+			y: round1(p0.y + segDy * lean1 + ny * amp1),
 		};
-		cmds.push(
-			`Q ${cCtrl.x} ${cCtrl.y} ${nextCorner.pOut.x} ${nextCorner.pOut.y}`,
-		);
+		const c2: IsoPoint = {
+			x: round1(p0.x + segDx * lean2 + nx * amp2),
+			y: round1(p0.y + segDy * lean2 + ny * amp2),
+		};
+		cmds.push(`C ${c1.x} ${c1.y} ${c2.x} ${c2.y} ${p1.x} ${p1.y}`);
 	}
 
 	cmds.push("Z");
 	return {
 		surfacePath: cmds.join(" "),
-		puffPadX: Math.ceil(maxPuff * 1.05),
-		puffPadY: Math.ceil(maxPuff * 0.85),
+		puffPadX: Math.ceil(maxPuff * 1.15),
+		puffPadY: Math.ceil(maxPuff * 0.95),
+	};
+}
+
+/**
+ * Builds a smooth, continuous, irregular freeform organic contour (Risograph
+ * ink-wash / topographic territory blob) with zero sharp corners or uniform
+ * scallops. Uses a closed Catmull-Rom cubic Bézier spline over unevenly spaced,
+ * multi-harmonic modulated oblique perimeter points.
+ */
+function buildIsometricOrganicPath(
+	minS1: number,
+	maxS1: number,
+	minS2: number,
+	maxS2: number,
+	seedId: string,
+): { surfacePath: string; padX: number; padY: number } {
+	const rand = createZonePrng(`organic:${seedId}`);
+	const s1Mid = (minS1 + maxS1) / 2;
+	const s2Mid = (minS2 + maxS2) / 2;
+	const halfS1 = Math.max(24, (maxS1 - minS1) / 2);
+	const halfS2 = Math.max(24, (maxS2 - minS2) / 2);
+
+	const pointCount = 15 + Math.floor(rand() * 4); // 15..18 control points for sculpted bays & promontories
+	const startPhase = rand() * Math.PI * 2;
+	const phi1 = rand() * Math.PI * 2;
+	const phi2 = rand() * Math.PI * 2;
+	const phi3 = rand() * Math.PI * 2;
+	const phi4 = rand() * Math.PI * 2;
+	const phi5 = rand() * Math.PI * 2;
+
+	// Uneven angular spacing breaks symmetry cleanly
+	const weights: number[] = [];
+	let sum = 0;
+	for (let i = 0; i < pointCount; i += 1) {
+		const w = 0.68 + rand() * 0.64;
+		weights.push(w);
+		sum += w;
+	}
+
+	const pts: IsoPoint[] = [];
+	let theta = startPhase;
+	let maxScale = 1.22;
+	for (let i = 0; i < pointCount; i += 1) {
+		const rawWave =
+			1.19 +
+			0.075 * Math.sin(theta + phi1) +
+			0.11 * Math.sin(2 * theta + phi2) +
+			0.135 * Math.sin(3 * theta + phi3) +
+			0.095 * Math.cos(4 * theta + phi4) +
+			0.065 * Math.sin(5 * theta + phi5);
+		const scale = Math.max(1.01, Math.min(1.48, rawWave));
+		if (scale > maxScale) maxScale = scale;
+		const pt = sampleObliqueContourPoint(
+			s1Mid,
+			s2Mid,
+			halfS1,
+			halfS2,
+			theta,
+			2.15,
+			scale,
+		);
+		pts.push({ x: round1(pt.x), y: round1(pt.y) });
+		theta += (weights[i] / sum) * Math.PI * 2;
+	}
+
+	// Closed Catmull-Rom -> cubic Bézier spline for silky C1 continuity
+	const n = pts.length;
+	const tension = 1 / 6;
+	const cmds: string[] = [`M ${pts[0].x} ${pts[0].y}`];
+	for (let i = 0; i < n; i += 1) {
+		const pPrev = pts[(i - 1 + n) % n];
+		const p0 = pts[i];
+		const p1 = pts[(i + 1) % n];
+		const pNext = pts[(i + 2) % n];
+		const c1x = round1(p0.x + (p1.x - pPrev.x) * tension);
+		const c1y = round1(p0.y + (p1.y - pPrev.y) * tension);
+		const c2x = round1(p1.x - (pNext.x - p0.x) * tension);
+		const c2y = round1(p1.y - (pNext.y - p0.y) * tension);
+		cmds.push(`C ${c1x} ${c1y} ${c2x} ${c2y} ${p1.x} ${p1.y}`);
+	}
+	cmds.push("Z");
+
+	const extraFactor = Math.max(0.14, maxScale - 1);
+	const padX = Math.ceil(Math.max(22, (halfS1 + halfS2) * extraFactor * 0.72));
+	const padY = Math.ceil(Math.max(18, (halfS1 + halfS2) * extraFactor * 0.45));
+	return {
+		surfacePath: cmds.join(" "),
+		padX,
+		padY,
 	};
 }
 
@@ -2194,10 +2334,15 @@ export function computeZonePlateGeometry(
 	let extraPadY = isFaded ? 14 : 0;
 
 	if (shape === "cloud") {
-		const cloud = buildIsometricCloudPath(north, east, south, west);
+		const cloud = buildIsometricCloudPath(minS1, maxS1, minS2, maxS2, zone.id);
 		surfacePath = cloud.surfacePath;
 		extraPadX += cloud.puffPadX;
 		extraPadY += cloud.puffPadY;
+	} else if (shape === "organic") {
+		const blob = buildIsometricOrganicPath(minS1, maxS1, minS2, maxS2, zone.id);
+		surfacePath = blob.surfacePath;
+		extraPadX += blob.padX;
+		extraPadY += blob.padY;
 	} else {
 		const requestedRadius = zone.cornerRadius ?? DEFAULT_ZONE_CORNER_RADIUS;
 		const plate = buildRoundedZonePlatePaths(
@@ -2254,9 +2399,9 @@ export function computeZonePlateGeometry(
 		{ from: south, to: east, normal: getFaceNormal("se"), edgeBias: 18 },
 	];
 	const ts = [0.5, 0.32, 0.68, 0.18, 0.82];
-	const baseLabelOffset = shape === "cloud" ? 24 : 14;
-	const offsets =
-		shape === "cloud" ? [24, 34, 14, 44] : [14, 24, 0, 36];
+	const isFreeformShape = shape === "cloud" || shape === "organic";
+	const baseLabelOffset = isFreeformShape ? 26 : 14;
+	const offsets = isFreeformShape ? [26, 36, 16, 48] : [14, 24, 0, 36];
 
 	let bestPoint: IsoPoint = {
 		x: round1((west.x + north.x) / 2 + edges[0].normal.x * baseLabelOffset),

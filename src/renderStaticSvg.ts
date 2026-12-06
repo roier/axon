@@ -597,7 +597,7 @@ export function renderStaticSvg(
 		);
 		const borderStyle = plate.zone.borderStyle ?? "dashed";
 		const isFaded = borderStyle === "fade";
-		const isCloud = plate.shape === "cloud";
+		const isFreeform = plate.shape === "cloud" || plate.shape === "organic";
 		const dashAttr =
 			borderStyle === "solid" || isFaded
 				? ""
@@ -609,10 +609,10 @@ export function renderStaticSvg(
 			: "axon-zone-plate axon-zone-plate--inactive";
 
 		const lipsMarkup =
-			!isFaded && !isCloud && plate.leftLipPath
+			!isFaded && !isFreeform && plate.leftLipPath
 				? `<path d="${plate.leftLipPath}" fill="${escapeXml(colors.lip)}" fill-opacity="${colors.lipOpacity}" stroke="none"/>` +
 					`<path d="${plate.rightLipPath}" fill="${escapeXml(colors.lip)}" fill-opacity="${Math.min(0.36, colors.lipOpacity + 0.08)}" stroke="none"/>`
-				: !isFaded && isCloud
+				: !isFaded && isFreeform
 					? `<path d="${plate.surfacePath}" transform="translate(0, 4.5)" fill="${escapeXml(colors.lip)}" fill-opacity="${Number((colors.lipOpacity * 0.62).toFixed(3))}" stroke="none"/>`
 					: "";
 

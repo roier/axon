@@ -329,10 +329,11 @@ describe("declarative isometric zone plates (zones)", () => {
 		expect(coreHtml).toContain("Service Mesh · mTLS");
 	});
 
-	it("supports rounded plate corners by default, soft fade borders, and isometric cloud zone shapes", () => {
+	it("supports rounded plate corners by default, soft fade borders, irregular cumulus cloud, and freeform organic zone shapes", () => {
 		const spec = createAxonBuilder({ title: "Zone Shapes & Fade" })
 			.node({ id: "edge", title: "Edge", palette: "vermilion", x: 0, y: 0 })
 			.node({ id: "api", title: "API", palette: "cobalt", x: 1.5, y: 0 })
+			.node({ id: "mesh", title: "Mesh", palette: "plum", x: 1.5, y: 1.4 })
 			.node({ id: "db", title: "DB", palette: "emerald", shape: "cylinder", x: 3, y: 0 })
 			.zone({
 				id: "z-rounded",
@@ -355,12 +356,20 @@ describe("declarative isometric zone plates (zones)", () => {
 				shape: "cloud",
 				borderStyle: "dashed",
 			})
+			.zone({
+				id: "z-organic",
+				label: "Async Mesh",
+				nodes: ["mesh"],
+				palette: "plum",
+				shape: "organic",
+				borderStyle: "dashed",
+			})
 			.stage({
 				id: "s1",
 				label: "01 Live",
 				headline: "All zone variants",
-				summary: "Verifies rounded plate, fade border, and cloud contour.",
-				activeNodes: ["edge", "api", "db"],
+				summary: "Verifies rounded plate, fade border, irregular cloud, and organic contour.",
+				activeNodes: ["edge", "api", "mesh", "db"],
 				activePipes: [],
 			})
 			.build();
@@ -372,6 +381,7 @@ describe("declarative isometric zone plates (zones)", () => {
 		const rounded = plates.find((p) => p.zone.id === "z-rounded")!;
 		const faded = plates.find((p) => p.zone.id === "z-fade")!;
 		const cloud = plates.find((p) => p.zone.id === "z-cloud")!;
+		const organic = plates.find((p) => p.zone.id === "z-organic")!;
 
 		// Default plates have rounded quadratic corners
 		expect(rounded.shape).toBe("plate");
@@ -382,18 +392,34 @@ describe("declarative isometric zone plates (zones)", () => {
 		expect(faded.leftLipPath).toBe("");
 		expect(faded.rightLipPath).toBe("");
 
-		// Cloud shape generates organic scalloped cubic/quadratic puffs
+		// Cloud shape generates irregular cubic cumulus puffs without rigid Q corner caps
 		expect(cloud.shape).toBe("cloud");
 		expect(cloud.surfacePath).toContain("C ");
+		expect(cloud.surfacePath).not.toContain("Q ");
 		expect(cloud.leftLipPath).toBe("");
+
+		// Organic shape generates a continuous irregular cubic spline contour
+		expect(organic.shape).toBe("organic");
+		expect(organic.surfacePath).toContain("C ");
+		expect(organic.surfacePath).not.toContain("Q ");
+		expect(organic.leftLipPath).toBe("");
+
+		// Different zone IDs yield distinct deterministic organic silhouettes
+		const cloudAlt = computeZonePlateGeometry(
+			{ id: "z-cloud-b", label: "Other Cloud", nodes: ["edge"], shape: "cloud" },
+			prismMap,
+		);
+		expect(cloudAlt?.surfacePath).not.toBe(cloud.surfacePath);
 
 		const html = renderToStaticMarkup(<AxonMap spec={spec} />);
 		expect(html).toContain('data-zone-shape="cloud"');
+		expect(html).toContain('data-zone-shape="organic"');
 		expect(html).toContain('data-zone-border="fade"');
 		expect(html).toContain("_zone_fade");
 
 		const svg = renderStaticSvg(spec);
 		expect(svg).toContain('data-zone-shape="cloud"');
+		expect(svg).toContain('data-zone-shape="organic"');
 		expect(svg).toContain('data-zone-border="fade"');
 		expect(svg).toContain("_zone_fade");
 	});

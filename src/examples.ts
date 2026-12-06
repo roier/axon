@@ -83,6 +83,20 @@ nodes:
     metrics:
       Availability: 99.99%
       API p95: 84ms
+zones:
+  - id: edge-cloud
+    label: Edge Cloud
+    subtitle: 310+ PoPs
+    nodes: [dns, edge, headless]
+    palette: vermilion
+    shape: cloud
+    borderStyle: dashed
+  - id: legacy-origin
+    label: Legacy Origin
+    nodes: [monolith]
+    palette: ink
+    shape: plate
+    borderStyle: fade
 pipes:
   - id: vis-dns
     from: visitors
@@ -347,6 +361,19 @@ nodes:
     metrics:
       CPU Load: 18%
       Origin QPS: 140/s
+zones:
+  - id: client-regions
+    label: Global Regions
+    nodes: [users-na, users-eu, users-ap]
+    palette: cobalt
+    shape: organic
+    borderStyle: fade
+  - id: global-edge
+    label: Global Edge Mesh
+    nodes: [edge-pop, shield]
+    palette: vermilion
+    shape: organic
+    borderStyle: dashed
 pipes:
   - id: na-origin
     from: users-na
@@ -603,6 +630,24 @@ export const EVENT_CHECKOUT_JSON = `{
         "Lost Orders": "0",
         "Alerting": "PagerDuty"
       }
+    }
+  ],
+  "zones": [
+    {
+      "id": "ingress-tier",
+      "label": "Checkout Ingress",
+      "nodes": ["storefront", "checkout-api"],
+      "palette": "cobalt",
+      "shape": "plate",
+      "borderStyle": "dashed"
+    },
+    {
+      "id": "async-mesh",
+      "label": "Async Fulfillment",
+      "nodes": ["queue", "fulfillment", "dlq"],
+      "palette": "plum",
+      "shape": "organic",
+      "borderStyle": "dashed"
     }
   ],
   "pipes": [

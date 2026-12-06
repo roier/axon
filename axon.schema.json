@@ -601,9 +601,9 @@
         },
         "shape": {
           "type": "string",
-          "enum": ["plate", "cloud"],
+          "enum": ["plate", "cloud", "organic"],
           "default": "plate",
-          "description": "Floor zone contour silhouette (rounded isometric plate or scalloped isometric cloud)."
+          "description": "Floor zone contour silhouette (rounded isometric plate, irregular cumulus cloud, or freeform organic contour)."
         },
         "cornerRadius": {
           "type": "number",

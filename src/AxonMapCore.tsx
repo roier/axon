@@ -3153,7 +3153,8 @@ function AxonMapCanvas({
 											!plate.zone.nodes.some((id) => connectedNodeIds.has(id));
 										const borderStyle = plate.zone.borderStyle ?? "dashed";
 										const isFaded = borderStyle === "fade";
-										const isCloud = plate.shape === "cloud";
+										const isFreeform =
+											plate.shape === "cloud" || plate.shape === "organic";
 										const dashArray =
 											borderStyle === "solid" || isFaded
 												? undefined
@@ -3177,7 +3178,7 @@ function AxonMapCanvas({
 												data-zone-shape={plate.shape}
 												data-zone-border={borderStyle}
 											>
-												{!isFaded && !isCloud && plate.leftLipPath ? (
+												{!isFaded && !isFreeform && plate.leftLipPath ? (
 													<>
 														<path
 															d={plate.leftLipPath}
@@ -3193,7 +3194,7 @@ function AxonMapCanvas({
 														/>
 													</>
 												) : null}
-												{!isFaded && isCloud ? (
+												{!isFaded && isFreeform ? (
 													<path
 														d={plate.surfacePath}
 														transform="translate(0, 4.5)"

@@ -77,6 +77,19 @@ nodes:
     metrics:
       CPU Load: 18%
       Origin QPS: 140/s
+zones:
+  - id: client-regions
+    label: Global Regions
+    nodes: [users-na, users-eu, users-ap]
+    palette: cobalt
+    shape: organic
+    borderStyle: fade
+  - id: global-edge
+    label: Global Edge Mesh
+    nodes: [edge-pop, shield]
+    palette: vermilion
+    shape: organic
+    borderStyle: dashed
 pipes:
   - id: na-origin
     from: users-na

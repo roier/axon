@@ -48,7 +48,11 @@ const VALID_ZONE_BORDER_STYLES = new Set<AxonZoneBorderStyle>([
 	"dotted",
 	"fade",
 ]);
-const VALID_ZONE_SHAPES = new Set<AxonZoneShape>(["plate", "cloud"]);
+const VALID_ZONE_SHAPES = new Set<AxonZoneShape>([
+	"plate",
+	"cloud",
+	"organic",
+]);
 const VALID_THEME_TOKEN_KEYS = new Set<string>(THEME_TOKEN_KEYS);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -903,7 +907,7 @@ function validateZones(
 				!VALID_ZONE_SHAPES.has(raw.shape.trim() as AxonZoneShape)
 			) {
 				return {
-					error: `Invalid zone "${id}": "shape" must be "plate" or "cloud".`,
+					error: `Invalid zone "${id}": "shape" must be "plate", "cloud", or "organic".`,
 				};
 			}
 			shape = raw.shape.trim() as AxonZoneShape;

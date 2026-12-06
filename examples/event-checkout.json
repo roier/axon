@@ -102,6 +102,24 @@
       }
     }
   ],
+  "zones": [
+    {
+      "id": "ingress-tier",
+      "label": "Checkout Ingress",
+      "nodes": ["storefront", "checkout-api"],
+      "palette": "cobalt",
+      "shape": "plate",
+      "borderStyle": "dashed"
+    },
+    {
+      "id": "async-mesh",
+      "label": "Async Fulfillment",
+      "nodes": ["queue", "fulfillment", "dlq"],
+      "palette": "plum",
+      "shape": "organic",
+      "borderStyle": "dashed"
+    }
+  ],
   "pipes": [
     {
       "id": "sf-api",

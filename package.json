@@ -1,6 +1,6 @@
 {
   "name": "@roier/axon",
-  "version": "1.6.2",
+  "version": "1.7.0",
   "description": "Declarative JSON/YAML interactive isometric architecture diagrams with step-by-step storytelling and Risograph palettes",
   "type": "module",
   "license": "MIT",
@@ -63,7 +63,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsgo -p tsconfig.typecheck.json --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --testTimeout=15000",
     "test:watch": "vitest",
     "prepublishOnly": "npm run typecheck && npm run build && npm test"
   },

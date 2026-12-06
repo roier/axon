@@ -80,6 +80,20 @@ nodes:
     metrics:
       Availability: 99.99%
       API p95: 84ms
+zones:
+  - id: edge-cloud
+    label: Edge Cloud
+    subtitle: 310+ PoPs
+    nodes: [dns, edge, headless]
+    palette: vermilion
+    shape: cloud
+    borderStyle: dashed
+  - id: legacy-origin
+    label: Legacy Origin
+    nodes: [monolith]
+    palette: ink
+    shape: plate
+    borderStyle: fade
 pipes:
   - id: vis-dns
     from: visitors

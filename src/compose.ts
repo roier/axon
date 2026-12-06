@@ -963,12 +963,21 @@ function buildZonesFromNetworks(
 		if (driver) subtitleParts.push(driver);
 		if (isExternal) subtitleParts.push("external");
 
+		const lowerNet = netName.toLowerCase();
+		const inferredShape: AxonZone["shape"] =
+			/\b(edge|public|ingress|dmz|front|frontend|external|cdn)\b/.test(lowerNet)
+				? "cloud"
+				: /\b(internal|app|mesh|service|backend|core)\b/.test(lowerNet)
+					? "organic"
+					: "plate";
+
 		zones.push({
 			id: `net-${sanitizeId(netName)}`,
 			label: humanizeIdentifier(netName),
 			subtitle: subtitleParts.length > 0 ? subtitleParts.join(" · ") : undefined,
 			nodes: memberIds,
 			palette: ZONE_PALETTE_ROTATION[paletteIdx % ZONE_PALETTE_ROTATION.length],
+			shape: inferredShape,
 			borderStyle: "dashed",
 		});
 		paletteIdx += 1;

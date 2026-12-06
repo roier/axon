@@ -249,7 +249,7 @@ export interface ResolvedAxonAnimation {
 
 export type AxonZoneBorderStyle = "dashed" | "solid" | "dotted" | "fade";
 
-export type AxonZoneShape = "plate" | "cloud";
+export type AxonZoneShape = "plate" | "cloud" | "organic";
 
 export interface AxonZone {
 	/** Unique zone identifier */
@@ -266,7 +266,7 @@ export interface AxonZone {
 	color?: string;
 	/** Floor plate border style ("dashed" | "solid" | "dotted" | "fade", default: "dashed") */
 	borderStyle?: AxonZoneBorderStyle;
-	/** Floor zone contour silhouette ("plate" | "cloud", default: "plate") */
+	/** Floor zone contour silhouette ("plate" | "cloud" | "organic", default: "plate") */
 	shape?: AxonZoneShape;
 	/** Corner rounding radius in SVG px for isometric plates (0–80, default: 22) */
 	cornerRadius?: number;

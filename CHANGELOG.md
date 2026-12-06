@@ -4,6 +4,14 @@ All notable changes to **@roier/axon** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0] — 2026-12-06
+
+### Added & Improved
+- **Irregular Cumulus `cloud` & Freeform `organic` Zone Shapes (`AxonZoneShape = "plate" | "cloud" | "organic"`)**:
+  - Redesigned `shape: "cloud"` in `src/geometry.ts` using a deterministic zone-ID PRNG over a smooth superellipse perimeter with uneven angular puff spans, varied cumulus billow amplitudes, and asymmetric Bézier handles — eliminating uniform boxy 4-corner scallops.
+  - Added new `shape: "organic"` freeform contour built via a closed Catmull-Rom cubic Bézier spline over multi-harmonic modulated oblique perimeter points for smooth, hand-drawn irregular territory zones (supporting `dashed`, `solid`, `dotted`, and `fade` borders).
+  - Updated all built-in examples (`headless-migration.yaml`, `edge-caching.yaml`, `event-checkout.json`) and `fromDockerCompose()` to showcase `plate`, `fade`, `cloud`, and `organic` zones naturally across examples.
+
 ## [1.6.2] — 2026-12-06
 
 ### Fixed
