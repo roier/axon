@@ -1,3 +1,16 @@
+export {
+	fromDockerCompose,
+	fromDockerComposeToYaml,
+	type DockerComposeBuildConfig,
+	type DockerComposeDependsOnConfig,
+	type DockerComposeDeployConfig,
+	type DockerComposeNetworkConfig,
+	type DockerComposePortObject,
+	type DockerComposeService,
+	type DockerComposeSpec,
+	type DockerComposeVolumeObject,
+	type FromDockerComposeOptions,
+} from "./compose.js";
 export { AxonMap, RISOGRAPH_PALETTES } from "./AxonMap.js";
 export {
 	AXON_ANIMATION_PRESETS,

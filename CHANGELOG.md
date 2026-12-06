@@ -4,6 +4,16 @@ All notable changes to **@roier/axon** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] — 2026-12-06
+
+### Added
+- **Docker Compose Architecture Extractor (`fromDockerCompose()`, `fromDockerComposeToYaml()`, & `npx @roier/axon from-compose`)**:
+  - Added strict TypeScript extractor in `src/compose.ts` (exported from `@roier/axon` and standalone zero-React `@roier/axon/compose` / `dist/compose.mjs`) parsing `docker-compose.yml` / `compose.yaml` (`services`, `depends_on` list and condition maps, `links`, `networks`, `ports`, `expose`, `volumes`, `image`, `deploy.replicas`, `scale`).
+  - Automatically infers architectural isometric shapes (`cylinder` for databases and caches, `stack` for message brokers/queues/workers, `cluster` with replica `count` for scaled services, `shard` for object/vector/search storage, `cube` for gateways, frontends, APIs, and telemetry), Risograph palettes, service telemetry `metrics`, and protocol-aware `pipes`.
+  - Computes cycle-safe topological layered `(x, y)` coordinates with network-contiguous ordering and a `computeNodeObstacleRects` collision-resolution pass guaranteeing zero overlap across prisms, badges, subtitles, and pipe labels.
+  - Maps Compose `networks` to declarative isometric `zones` and generates multi-stage storytelling (`01 Full Stack`, `02 Compute & Edge`, `03 Data & State`) when compute and data/async tiers are both present.
+  - Extended `bin/axon.mjs` CLI with `axon from-compose <docker-compose.yml|->` supporting `--out`, `--format yaml|json|svg`, `--theme`, `--width`, `--stage`, `--title`, `--subtitle`, `--no-zones`, and `--no-stages`.
+
 ## [1.5.0] — 2026-12-05
 
 ### Added

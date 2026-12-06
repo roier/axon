@@ -62,7 +62,19 @@ await Promise.all([
 		minify: false,
 	}),
 
-	// 4. Emit TypeScript declarations directly via native tsgo (no npx wrapper)
+	// 4. Bundle standalone Docker Compose extractor for Node & CLI (ZERO React dependency)
+	build({
+		entryPoints: [resolve(rootDir, "src/compose.ts")],
+		outfile: resolve(distDir, "compose.mjs"),
+		bundle: true,
+		format: "esm",
+		platform: "neutral",
+		target: "es2022",
+		sourcemap: true,
+		minify: false,
+	}),
+
+	// 5. Emit TypeScript declarations directly via native tsgo (no npx wrapper)
 	execFileAsync(
 		tsgoBin,
 		["--emitDeclarationOnly", "--declaration", "--declarationDir", distDir],
@@ -78,7 +90,10 @@ const coreSize = (statSync(resolve(distDir, "core.mjs")).size / 1024).toFixed(1)
 const svgSize = (
 	statSync(resolve(distDir, "renderStaticSvg.mjs")).size / 1024
 ).toFixed(1);
+const composeSize = (
+	statSync(resolve(distDir, "compose.mjs")).size / 1024
+).toFixed(1);
 const cssSize = (statSync(resolve(distDir, "axon.css")).size / 1024).toFixed(1);
 console.log(
-	`Built @roier/axon -> dist/index.mjs (${jsSize} KiB), dist/core.mjs (${coreSize} KiB), dist/renderStaticSvg.mjs (${svgSize} KiB), dist/axon.css (${cssSize} KiB)`,
+	`Built @roier/axon -> dist/index.mjs (${jsSize} KiB), dist/core.mjs (${coreSize} KiB), dist/renderStaticSvg.mjs (${svgSize} KiB), dist/compose.mjs (${composeSize} KiB), dist/axon.css (${cssSize} KiB)`,
 );

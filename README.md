@@ -40,6 +40,7 @@ Write clean architecture diagrams in YAML or JSON, step through migrations and f
 - **Non-Obstructing Docked Inspector & Stationary Hitboxes** — Hovering or clicking any node spotlights connected edges and updates a dedicated zero-CLS docked inspector bar below the canvas — never covering a single pixel of the SVG diagram.
 - **Pan, Zoom, Keyboard Navigation & ARIA Live Announcements** — Smooth zoom toolbar (`-` / `100%` / `+`), drag-to-pan, `Cmd/Ctrl + Scroll`, double-click zoom, `ArrowLeft` / `ArrowRight` stage stepping when focused, keyboard-focusable isometric nodes (`Tab` + `Enter` / `Space` to pin/unpin inspection with visible `:focus-visible` outlines), `Escape` to reset, and a visually-hidden `aria-live="polite"` region announcing stage changes and node metrics.
 - **CLI Static SVG Exporter (`npx @roier/axon render`)** — Compile any YAML or JSON spec into a standalone, self-styled `<svg>` file for READMEs, RFCs, and slide decks (`--stage`, `--theme`, `--width`, `--out`).
+- **Docker Compose Extractor (`npx @roier/axon from-compose`)** — Convert any `docker-compose.yml` / `compose.yaml` into a collision-free isometric `AxonSpec` YAML or standalone SVG with inferred shapes (`cylinder`, `stack`, `cluster`, `shard`), network `zones`, and multi-stage storytelling.
 - **JSON Schema for VS Code Autocomplete (`axon.schema.json`)** — Draft 2020-12 JSON Schema exported via `@roier/axon/schema` for instant YAML/JSON IntelliSense via `yaml-language-server`.
 - **Tree-Shaken Core Entry (`@roier/axon/core`)** — Import `AxonMap`, `createAxonBuilder`, `defineAxonSpec`, themes, animations, palettes, and geometry **without bundling the `yaml` parser** (saving 240+ KiB raw).
 - **Optional Tactile Audio Hook** — Emits semantic sound events (`hover-tick`, `stage-drop`, `switch`, `zoom-in`, `zoom-out`) that plug directly into Web Audio engines like **Tono**.
@@ -429,7 +430,36 @@ const svg = renderStaticSvg(HEADLESS_MIGRATION_YAML, {
 
 ---
 
-### 9. Tree-Shaken Core Bundle (`@roier/axon/core`)
+### 9. Docker Compose Architecture Extractor (`npx @roier/axon from-compose`)
+
+Turn any `docker-compose.yml` or `compose.yaml` into an interactive Axon YAML spec or standalone SVG diagram in one command. Axon infers Risograph shapes (`cylinder` for Postgres/Redis, `stack` for Kafka/RabbitMQ, `cluster` for `deploy.replicas`, `shard` for MinIO/search), maps Compose `networks` into isometric `zones`, extracts ports/volumes/images into inspector `metrics`, and runs a collision-free topological layout:
+
+```bash
+# Emit a ready-to-edit Axon YAML spec with VS Code schema autocomplete
+npx @roier/axon from-compose docker-compose.yml --out architecture.axon.yaml
+
+# Render directly from Docker Compose to a dark-mode standalone SVG
+npx @roier/axon from-compose compose.yaml --theme dark --width 1280 --out stack.svg
+
+# Pipe Compose YAML from stdin to JSON
+cat compose.yaml | npx @roier/axon from-compose - --format json > stack.json
+```
+
+Or invoke `fromDockerCompose()` / `fromDockerComposeToYaml()` programmatically in TypeScript (also available without React via `@roier/axon/compose`):
+
+```ts
+import { fromDockerCompose, fromDockerComposeToYaml } from "@roier/axon";
+
+const spec = fromDockerCompose(composeYamlString, {
+  theme: "dark",
+  includeZones: true,
+});
+const axonYaml = fromDockerComposeToYaml(composeYamlString);
+```
+
+---
+
+### 10. Tree-Shaken Core Bundle (`@roier/axon/core`)
 
 If your React application authors diagrams in TypeScript (`createAxonBuilder` / `defineAxonSpec`) or passes pre-parsed JSON `AxonSpec` objects, import from **`@roier/axon/core`** to omit the bundled `yaml` parser and built-in YAML examples completely (saving **240+ KiB raw**):
 
@@ -458,7 +488,7 @@ export function LeanDiagram() {
 
 ---
 
-### 10. VS Code YAML / JSON Autocomplete (`axon.schema.json`)
+### 11. VS Code YAML / JSON Autocomplete (`axon.schema.json`)
 
 Axon publishes a strict **JSON Schema Draft 2020-12** at [`axon.schema.json`](./axon.schema.json) (also exported as `@roier/axon/schema`).
 
@@ -480,7 +510,7 @@ Or bind it locally in **JSON** specs:
 
 ---
 
-### 11. Keyboard Navigation & Accessibility
+### 12. Keyboard Navigation & Accessibility
 
 `<AxonMap />` supports full keyboard operation and screen-reader announcements out of the box:
 
@@ -492,7 +522,7 @@ Or bind it locally in **JSON** specs:
 
 ---
 
-### 12. Optional `Tono` Sound Integration
+### 13. Optional `Tono` Sound Integration
 
 Connect Axon's `onSoundEvent` callback to **[Tono](https://github.com/roier/tono)** (or any Web Audio engine) for crisp tactile audio feedback:
 

@@ -2,6 +2,11 @@ declare module "node:fs" {
 	export function existsSync(path: string): boolean;
 	export function mkdtempSync(prefix: string): string;
 	export function readFileSync(path: string, encoding: "utf8"): string;
+	export function writeFileSync(
+		path: string,
+		data: string,
+		encoding: "utf8",
+	): void;
 	export function rmSync(
 		path: string,
 		options?: { recursive?: boolean; force?: boolean },
@@ -22,7 +27,7 @@ declare module "node:child_process" {
 	export function execFileSync(
 		file: string,
 		args: readonly string[],
-		options: { cwd?: string; encoding: "utf8" },
+		options: { cwd?: string; encoding: "utf8"; input?: string },
 	): string;
 }
 
