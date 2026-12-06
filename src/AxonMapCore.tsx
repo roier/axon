@@ -20,6 +20,7 @@ import {
 	computeShapeMetrics,
 	resolvePipeLabelPlacements,
 	resolveZonePlates,
+	samplePipeRoute,
 	sortNodesIsometric,
 } from "./geometry.js";
 import { RISOGRAPH_PALETTES, resolvePalette } from "./palettes.js";
@@ -37,6 +38,7 @@ import {
 	getStageTone,
 	isFrontFaceSide,
 	isLiveStatus,
+	isOverheadArcPipe,
 	isPacketTransport,
 	isoDiamondPoint,
 	resolveEffectivePalette,
@@ -52,9 +54,11 @@ import type {
 	AxonMapProps,
 	AxonNode,
 	AxonNodeStatus,
+	AxonPacketShape,
 	AxonParseResult,
 	AxonPipe,
 	AxonSoundEvent,
+	AxonSoundEventDetail,
 	AxonSpec,
 	AxonStage,
 	AxonTheme,
@@ -254,16 +258,18 @@ function PortSocket({
 	color,
 	role,
 	active = true,
+	includeCore = true,
 }: {
 	pt: IsoPoint;
 	color: string;
 	role: "origin" | "destination";
 	active?: boolean;
+	includeCore?: boolean;
 }) {
 	const isOrigin = role === "origin";
-	const outerR = active ? (isOrigin ? 5.2 : 4.9) : 3.6;
+	const outerR = active ? (isOrigin ? 5.3 : 5.0) : 3.6;
 	const ringR = active ? (isOrigin ? 4.2 : 4.0) : 3.0;
-	const coreR = active ? (isOrigin ? 2.1 : 1.45) : 1.1;
+	const coreR = active ? (isOrigin ? 2.1 : 1.75) : 1.1;
 
 	return (
 		<g
@@ -288,8 +294,336 @@ function PortSocket({
 				stroke={color}
 				strokeWidth={active ? 1.85 : 1.35}
 			/>
-			<circle cx={pt.x} cy={pt.y} r={coreR} fill={color} />
+			{includeCore ? <circle cx={pt.x} cy={pt.y} r={coreR} fill={color} /> : null}
 		</g>
+	);
+}
+
+function PacketGlyph({
+	shape,
+	color,
+}: {
+	shape: AxonPacketShape;
+	color: string;
+}) {
+	if (shape === "cube") {
+		const box = buildIsoBoxPaths(0, -1.8, 5.4, 2.7, 4.4);
+		return (
+			<>
+				<circle cx="0" cy="0" r="8.2" fill={color} opacity="0.2" />
+				<path
+					d={box.left}
+					fill={color}
+					fillOpacity="0.88"
+					stroke="var(--axon-prism-stroke, #1E120D)"
+					strokeWidth="1.15"
+					strokeLinejoin="round"
+				/>
+				<path
+					d={box.right}
+					fill={color}
+					stroke="var(--axon-prism-stroke, #1E120D)"
+					strokeWidth="1.15"
+					strokeLinejoin="round"
+				/>
+				<path
+					d={box.right}
+					fill="#1E120D"
+					fillOpacity="0.24"
+					stroke="none"
+				/>
+				<path
+					d={box.top}
+					fill="#FFFFFF"
+					stroke="var(--axon-prism-stroke, #1E120D)"
+					strokeWidth="1.15"
+					strokeLinejoin="round"
+				/>
+				<path
+					d={box.top}
+					fill={color}
+					fillOpacity="0.34"
+					stroke="none"
+				/>
+			</>
+		);
+	}
+
+	return (
+		<>
+			<circle cx="0" cy="0" r="7.4" fill={color} opacity="0.22" />
+			<circle
+				cx="0"
+				cy="0"
+				r="4.5"
+				fill={color}
+				stroke="var(--axon-prism-stroke, #1E120D)"
+				strokeWidth="1.45"
+			/>
+			<circle cx="-1.3" cy="-1.3" r="1.25" fill="#FFFFFF" opacity="0.78" />
+		</>
+	);
+}
+
+const MUSICAL_PITCH_STEPS = [0.89, 0.94, 1.0, 1.06, 1.12, 1.19] as const;
+
+interface LivePacketParticle {
+	id: number;
+	startAt: number;
+	durationMs: number;
+	pitch: number;
+	arrived: boolean;
+}
+
+interface LiveArrivalRipple {
+	id: number;
+	startAt: number;
+	durationMs: number;
+}
+
+function DynamicPacketStream({
+	pipe,
+	route,
+	color,
+	shape,
+	intervalMs,
+	travelMs,
+	packetCount,
+	jitter,
+	emitSound,
+}: {
+	pipe: AxonPipe;
+	route: PipeRouteGeometry;
+	color: string;
+	shape: AxonPacketShape;
+	intervalMs: number;
+	travelMs: number;
+	packetCount: number;
+	jitter: number;
+	emitSound: (event: AxonSoundEvent, detail?: AxonSoundEventDetail) => void;
+}) {
+	const [frameState, setFrameState] = useState<{
+		packets: Array<{ id: number; x: number; y: number; opacity: number }>;
+		ripples: Array<{ id: number; r: number; opacity: number }>;
+	}>({ packets: [], ripples: [] });
+
+	const emitRef = useRef(emitSound);
+	emitRef.current = emitSound;
+
+	useEffect(() => {
+		if (typeof window === "undefined") return undefined;
+		if (
+			typeof window.matchMedia === "function" &&
+			window.matchMedia("(prefers-reduced-motion: reduce)").matches
+		) {
+			return undefined;
+		}
+
+		let cancelled = false;
+		let rafId = 0;
+		let nextId = 1;
+		const activeTimers = new Set<number>();
+		const particles: LivePacketParticle[] = [];
+		const ripples: LiveArrivalRipple[] = [];
+
+		const randRange = (spread: number) => (Math.random() * 2 - 1) * spread;
+
+		const pickPitch = () => {
+			if (jitter <= 0.01) return 1;
+			const base =
+				MUSICAL_PITCH_STEPS[
+					Math.floor(Math.random() * MUSICAL_PITCH_STEPS.length)
+				];
+			return Number((base * (1 + randRange(jitter * 0.06))).toFixed(3));
+		};
+
+		const spawnOne = () => {
+			if (cancelled) return;
+			if (
+				typeof document !== "undefined" &&
+				document.visibilityState === "hidden"
+			) {
+				return;
+			}
+			const dur = Math.max(
+				260,
+				Math.round(travelMs * (1 + randRange(jitter * 0.35))),
+			);
+			const pitch = pickPitch();
+			const id = nextId++;
+			particles.push({
+				id,
+				startAt: performance.now(),
+				durationMs: dur,
+				pitch,
+				arrived: false,
+			});
+			emitRef.current("packet-send", {
+				pipeId: pipe.id,
+				from: pipe.from,
+				to: pipe.to,
+				shape,
+				pitch,
+			});
+		};
+
+		const staggerBase =
+			packetCount > 1
+				? Math.min(260, Math.floor((travelMs * 0.65) / packetCount))
+				: 0;
+
+		const scheduleBurst = (delayMs: number) => {
+			const tid = window.setTimeout(() => {
+				activeTimers.delete(tid);
+				if (cancelled) return;
+				spawnOne();
+				for (let k = 1; k < packetCount; k += 1) {
+					const offset = Math.max(
+						70,
+						Math.round(k * staggerBase * (1 + randRange(jitter * 0.35))),
+					);
+					const subTid = window.setTimeout(() => {
+						activeTimers.delete(subTid);
+						spawnOne();
+					}, offset);
+					activeTimers.add(subTid);
+				}
+				const nextWait = Math.max(
+					420,
+					Math.round(intervalMs * (1 + randRange(jitter))),
+				);
+				scheduleBurst(nextWait);
+			}, delayMs);
+			activeTimers.add(tid);
+		};
+
+		// Organic staggered initial launch so parallel pipes never fire in rigid lockstep
+		const initialDelay = Math.round(
+			180 + Math.random() * Math.min(800, intervalMs * (0.25 + jitter * 0.45)),
+		);
+		scheduleBurst(initialDelay);
+
+		const tick = (now: number) => {
+			if (cancelled) return;
+			const nextPackets: Array<{
+				id: number;
+				x: number;
+				y: number;
+				opacity: number;
+			}> = [];
+			const nextRipples: Array<{ id: number; r: number; opacity: number }> = [];
+
+			for (let i = particles.length - 1; i >= 0; i -= 1) {
+				const p = particles[i];
+				const progress = (now - p.startAt) / p.durationMs;
+				if (progress >= 1) {
+					if (!p.arrived) {
+						p.arrived = true;
+						ripples.push({
+							id: p.id,
+							startAt: now,
+							durationMs: 360,
+						});
+						emitRef.current("packet-arrive", {
+							pipeId: pipe.id,
+							from: pipe.from,
+							to: pipe.to,
+							shape,
+							pitch: Number((p.pitch * 0.88).toFixed(3)),
+						});
+					}
+					particles.splice(i, 1);
+					continue;
+				}
+				if (progress < 0) continue;
+				const sample = samplePipeRoute(route, progress);
+				let opacity = 1;
+				if (progress < 0.08) opacity = progress / 0.08;
+				else if (progress > 0.92) opacity = (1 - progress) / 0.08;
+				nextPackets.push({
+					id: p.id,
+					x: sample.point.x,
+					y: sample.point.y,
+					opacity: Number(Math.max(0, Math.min(1, opacity)).toFixed(3)),
+				});
+			}
+
+			for (let i = ripples.length - 1; i >= 0; i -= 1) {
+				const r = ripples[i];
+				const rp = (now - r.startAt) / r.durationMs;
+				if (rp >= 1) {
+					ripples.splice(i, 1);
+					continue;
+				}
+				// Exponential ease-out ripple expansion
+				const eased = 1 - (1 - rp) * (1 - rp);
+				nextRipples.push({
+					id: r.id,
+					r: Number((4.6 + eased * 7.4).toFixed(2)),
+					opacity: Number(((1 - rp) * 0.65).toFixed(3)),
+				});
+			}
+
+			setFrameState((prev) => {
+				if (
+					prev.packets.length === 0 &&
+					nextPackets.length === 0 &&
+					prev.ripples.length === 0 &&
+					nextRipples.length === 0
+				) {
+					return prev;
+				}
+				return { packets: nextPackets, ripples: nextRipples };
+			});
+
+			rafId = window.requestAnimationFrame(tick);
+		};
+
+		rafId = window.requestAnimationFrame(tick);
+
+		return () => {
+			cancelled = true;
+			window.cancelAnimationFrame(rafId);
+			for (const tid of activeTimers) window.clearTimeout(tid);
+			activeTimers.clear();
+		};
+	}, [intervalMs, jitter, packetCount, pipe.from, pipe.id, pipe.to, route, shape, travelMs]);
+
+	return (
+		<>
+			<g className="axon-udp-layer" data-packet-shape={shape} aria-hidden="true">
+				{frameState.packets.map((pkt) => (
+					<g
+						key={`dyn-pkt-${pkt.id}`}
+						className="axon-udp-packet"
+						transform={`translate(${pkt.x}, ${pkt.y})`}
+						opacity={pkt.opacity}
+					>
+						<PacketGlyph shape={shape} color={color} />
+					</g>
+				))}
+				<g
+					className="axon-udp-static-dot"
+					data-reduced-fallback="true"
+					transform={`translate(${route.midPoint.x}, ${route.midPoint.y})`}
+				>
+					<PacketGlyph shape={shape} color={color} />
+				</g>
+			</g>
+			{frameState.ripples.map((rip) => (
+				<circle
+					key={`dyn-rip-${rip.id}`}
+					className="axon-udp-arrival"
+					cx={route.endSocket.point.x}
+					cy={route.endSocket.point.y}
+					r={rip.r}
+					fill="none"
+					stroke={color}
+					strokeWidth="1.8"
+					opacity={rip.opacity}
+				/>
+			))}
+		</>
 	);
 }
 
@@ -1186,7 +1520,7 @@ function AxonMapCanvas({
 	controlledStage?: string | number;
 	onStageChange?: (stageId: string, index: number) => void;
 	onNodeSelect?: (node: AxonNode | null) => void;
-	onSoundEvent?: (event: AxonSoundEvent) => void;
+	onSoundEvent?: (event: AxonSoundEvent, detail?: AxonSoundEventDetail) => void;
 	className?: string;
 	theme?: AxonTheme;
 	animation?: AxonAnimationConfig;
@@ -1319,13 +1653,14 @@ function AxonMapCanvas({
 		[currentStage.activePipes],
 	);
 
-	// Track nodes that currently host an active top-face UDP launch/landing pad
-	// so their top-face title shifts slightly below topCenter for 100% legibility.
+	// Track nodes that currently host an active top-face overhead arc pad
+	// (redirect arcs or UDP/packet launches) so their top-face title shifts slightly
+	// below topCenter for 100% legibility.
 	const topPacketPadNodeIds = useMemo(() => {
 		const set = new Set<string>();
 		for (const pipe of spec.pipes) {
 			if (!activePipeSet.has(pipe.id)) continue;
-			if (isPacketTransport(pipe.transport)) {
+			if (isOverheadArcPipe(pipe)) {
 				set.add(pipe.from);
 				set.add(pipe.to);
 			}
@@ -1433,11 +1768,19 @@ function AxonMapCanvas({
 		originPanY: 0,
 	});
 
+	const [isHydrated, setIsHydrated] = useState<boolean>(false);
+	useEffect(() => {
+		setIsHydrated(true);
+	}, []);
+
 	const soundRef = useRef(onSoundEvent);
 	soundRef.current = onSoundEvent;
-	const emitSound = useCallback((event: AxonSoundEvent) => {
-		soundRef.current?.(event);
-	}, []);
+	const emitSound = useCallback(
+		(event: AxonSoundEvent, detail?: AxonSoundEventDetail) => {
+			soundRef.current?.(event, detail);
+		},
+		[],
+	);
 
 	const sortedNodes = useMemo(() => sortNodesIsometric(spec.nodes), [spec.nodes]);
 
@@ -1859,10 +2202,31 @@ function AxonMapCanvas({
 
 	const shadowFilterId = `${svgPrefix}_shadow`;
 	const shadowActiveFilterId = `${svgPrefix}_shadow_active`;
+	const zoneFadeFilterId = `${svgPrefix}_zone_fade`;
 	const gridPatternId = `${svgPrefix}_grid`;
 	const gridGradId = `${svgPrefix}_grid_grad`;
 	const gridMaskId = `${svgPrefix}_grid_mask`;
 	const legacyHatchPatternId = `${svgPrefix}_legacy_hatch`;
+
+	const renderPipeWallCasing = (
+		pipe: AxonPipe,
+		route: PipeRouteGeometry,
+	) => {
+		const kind = pipe.kind ?? "flow";
+		const isPacket = isPacketTransport(pipe.transport);
+		return (
+			<path
+				d={route.path}
+				className="axon-pipe-wall-casing"
+				fill="none"
+				stroke="var(--axon-paper, #FFF9D9)"
+				strokeWidth={isPacket ? 4.2 : kind === "redirect" ? 5.0 : 5.6}
+				strokeLinecap="round"
+				strokeLinejoin="round"
+				strokeOpacity={0.94}
+			/>
+		);
+	};
 
 	const renderPipeGeometryPrimitives = (
 		pipe: AxonPipe,
@@ -1878,6 +2242,8 @@ function AxonMapCanvas({
 		const kind = pipe.kind ?? "flow";
 		const isPacket = isPacketTransport(pipe.transport);
 		const sphereColor = pipe.packetColor ?? strokeColor;
+		const packetShape: AxonPacketShape = pipe.packetShape ?? "sphere";
+		const packetJitter = Math.max(0, Math.min(1, pipe.packetJitter ?? 0));
 		const intervalMs = Math.max(400, pipe.packetIntervalMs ?? 2200);
 		const travelMs = Math.max(250, pipe.packetDurationMs ?? 1100);
 		const packetCount = Math.max(
@@ -1893,22 +2259,18 @@ function AxonMapCanvas({
 			packetCount > 1
 				? Math.min(260, Math.floor((travelMs * 0.65) / packetCount))
 				: 0;
+		const useDynamicPackets =
+			isHydrated &&
+			isPacket &&
+			isActive &&
+			isAnimated &&
+			!withPaperCasing &&
+			(packetJitter > 0 || Boolean(onSoundEvent));
 
 		return (
 			<>
 				{/* Crisp paper casing on visible front walls keeps color-matched pipes razor-sharp */}
-				{withPaperCasing ? (
-					<path
-						d={route.path}
-						className="axon-pipe-wall-casing"
-						fill="none"
-						stroke="var(--axon-paper, #FFF9D9)"
-						strokeWidth={isPacket ? 4.2 : kind === "redirect" ? 5.0 : 5.6}
-						strokeLinecap="round"
-						strokeLinejoin="round"
-						strokeOpacity={0.94}
-					/>
-				) : null}
+				{withPaperCasing ? renderPipeWallCasing(pipe, route) : null}
 
 				{isPacket ? (
 					<>
@@ -1971,94 +2333,77 @@ function AxonMapCanvas({
 					</>
 				)}
 
-				{/* Periodic Risograph data spheres for UDP/packet transport */}
+				{/* Periodic Risograph data spheres or isometric cubes for UDP/packet transport */}
 				{isPacket && isActive ? (
-					<g className="axon-udp-layer" aria-hidden="true">
-						{isAnimated ? (
-							<>
-								{Array.from({ length: packetCount }, (_, idx) => {
-									const beginSec = `${((idx * staggerMs) / 1000).toFixed(3)}s`;
-									return (
-										<g key={`${keyPrefix}-pkt-${idx}`}>
-											<g className="axon-udp-packet">
-												<circle
-													cx="0"
-													cy="0"
-													r="7.4"
-													fill={sphereColor}
-													opacity="0.22"
-												/>
-												<circle
-													cx="0"
-													cy="0"
-													r="4.5"
-													fill={sphereColor}
-													stroke="var(--axon-prism-stroke, #1E120D)"
-													strokeWidth="1.45"
-												/>
-												<circle
-													cx="-1.3"
-													cy="-1.3"
-													r="1.25"
-													fill="#FFFFFF"
-													opacity="0.78"
-												/>
-												<animateMotion
-													dur={cycleSec}
-													begin={beginSec}
-													repeatCount="indefinite"
-													path={route.path}
-													keyPoints="0;1;1"
-													keyTimes={`0;${ratio};1`}
-													calcMode="linear"
-												/>
-												<animate
-													attributeName="opacity"
-													dur={cycleSec}
-													begin={beginSec}
-													repeatCount="indefinite"
-													values="0;1;1;0;0"
-													keyTimes={`0;${fadeInEnd};${fadeOutStart};${ratio};1`}
-												/>
+					useDynamicPackets ? (
+						<DynamicPacketStream
+							pipe={pipe}
+							route={route}
+							color={sphereColor}
+							shape={packetShape}
+							intervalMs={intervalMs}
+							travelMs={travelMs}
+							packetCount={packetCount}
+							jitter={packetJitter}
+							emitSound={emitSound}
+						/>
+					) : (
+						<g
+							className="axon-udp-layer"
+							data-packet-shape={packetShape}
+							aria-hidden="true"
+						>
+							{isAnimated ? (
+								<>
+									{Array.from({ length: packetCount }, (_, idx) => {
+										const beginSec = `${((idx * staggerMs) / 1000).toFixed(3)}s`;
+										return (
+											<g key={`${keyPrefix}-pkt-${idx}`}>
+												<g className="axon-udp-packet">
+													<PacketGlyph shape={packetShape} color={sphereColor} />
+													<animateMotion
+														dur={cycleSec}
+														begin={beginSec}
+														repeatCount="indefinite"
+														path={route.path}
+														keyPoints="0;1;1"
+														keyTimes={`0;${ratio};1`}
+														calcMode="linear"
+													/>
+													<animate
+														attributeName="opacity"
+														dur={cycleSec}
+														begin={beginSec}
+														repeatCount="indefinite"
+														values="0;1;1;0;0"
+														keyTimes={`0;${fadeInEnd};${fadeOutStart};${ratio};1`}
+													/>
+												</g>
 											</g>
+										);
+									})}
+									{/* Static reduced-motion fallback payload revealed via CSS media query */}
+									{!withPaperCasing ? (
+										<g
+											className="axon-udp-static-dot"
+											data-reduced-fallback="true"
+											transform={`translate(${route.midPoint.x}, ${route.midPoint.y})`}
+										>
+											<PacketGlyph shape={packetShape} color={sphereColor} />
 										</g>
-									);
-								})}
-								{/* Static reduced-motion fallback dot revealed via CSS media query */}
-								{!withPaperCasing ? (
-									<g
-										className="axon-udp-static-dot"
-										data-reduced-fallback="true"
-										transform={`translate(${route.midPoint.x}, ${route.midPoint.y})`}
-									>
-										<circle
-											cx="0"
-											cy="0"
-											r="4.5"
-											fill={sphereColor}
-											stroke="var(--axon-prism-stroke, #1E120D)"
-											strokeWidth="1.45"
-										/>
-									</g>
-								) : null}
-							</>
-						) : !withPaperCasing ? (
-							<g
-								className="axon-udp-static-dot"
-								data-reduced-fallback="false"
-								transform={`translate(${route.midPoint.x}, ${route.midPoint.y})`}
-							>
-								<circle
-									cx="0"
-									cy="0"
-									r="4.5"
-									fill={sphereColor}
-									stroke="var(--axon-prism-stroke, #1E120D)"
-									strokeWidth="1.45"
-								/>
-							</g>
-						) : null}
-					</g>
+									) : null}
+								</>
+							) : !withPaperCasing ? (
+								<g
+									className="axon-udp-static-dot"
+									data-reduced-fallback="false"
+									transform={`translate(${route.midPoint.x}, ${route.midPoint.y})`}
+								>
+									<PacketGlyph shape={packetShape} color={sphereColor} />
+								</g>
+							) : null}
+						</g>
+					)
 				) : null}
 			</>
 		);
@@ -2073,6 +2418,11 @@ function AxonMapCanvas({
 	) => {
 		const isPacket = isPacketTransport(pipe.transport);
 		if (!isPacket || !isActive || !isAnimated) return null;
+		const packetJitter = Math.max(0, Math.min(1, pipe.packetJitter ?? 0));
+		if (isHydrated && (packetJitter > 0 || Boolean(onSoundEvent))) {
+			// DynamicPacketStream drives arrival pulses synced to each randomized landing
+			return null;
+		}
 
 		const sphereColor = pipe.packetColor ?? strokeColor;
 		const intervalMs = Math.max(400, pipe.packetIntervalMs ?? 2200);
@@ -2126,8 +2476,8 @@ function AxonMapCanvas({
 	};
 
 	const renderPipe = (pipe: AxonPipe) => {
-		// Overhead UDP/packet pipes render in foreground .axon-packets-layer (topCenter -> topCenter)
-		if (isPacketTransport(pipe.transport)) return null;
+		// Overhead curved arcs (redirect + UDP/packet) render in foreground .axon-packets-layer (topCenter -> topCenter)
+		if (isOverheadArcPipe(pipe)) return null;
 
 		const fromPrism = prismMap.get(pipe.from);
 		const route = pipeRoutes.get(pipe.id);
@@ -2175,12 +2525,13 @@ function AxonMapCanvas({
 	};
 
 	const renderPacketPipe = (pipe: AxonPipe) => {
-		if (!isPacketTransport(pipe.transport)) return null;
+		if (!isOverheadArcPipe(pipe)) return null;
 
 		const fromPrism = prismMap.get(pipe.from);
 		const route = pipeRoutes.get(pipe.id);
 		if (!fromPrism || !route) return null;
 
+		const isPacket = isPacketTransport(pipe.transport);
 		const isActive = activePipeSet.has(pipe.id);
 		const isDimmed =
 			isActive &&
@@ -2190,7 +2541,7 @@ function AxonMapCanvas({
 
 		const fromPalette = resolvePalette(fromPrism.node.palette, spec.palettes);
 		const strokeColor = resolvePipeColor(pipe, fromPalette, resolvedTheme.name);
-		const sphereColor = pipe.packetColor ?? strokeColor;
+		const padColor = isPacket ? (pipe.packetColor ?? strokeColor) : strokeColor;
 		const isAnimated =
 			resolvedAnimation.enabled && (pipe.animated ?? true) && isActive;
 		const isConnecting =
@@ -2205,20 +2556,21 @@ function AxonMapCanvas({
 				data-dimmed={isDimmed ? "true" : "false"}
 				data-pipe-id={pipe.id}
 				data-kind={pipe.kind ?? "flow"}
-				data-transport="udp"
+				data-transport={isPacket ? "udp" : "tcp"}
 				data-pipe-connecting={isConnecting ? "true" : "false"}
 			>
-				{/* Subtle top-face center launch & landing pad rings (low visual weight preserves title legibility) */}
+				{/* Top-face center launch & landing pad rings mounted cleanly at each entity center */}
 				<circle
 					className="axon-udp-pad"
 					data-pad-role="launch"
 					cx={route.startSocket.point.x}
 					cy={route.startSocket.point.y}
-					r="3.2"
-					fill="none"
-					stroke={sphereColor}
-					strokeWidth="1.25"
-					strokeOpacity="0.48"
+					r={isPacket ? 3.4 : 4.1}
+					fill="var(--axon-paper, #FFF9D9)"
+					fillOpacity={isPacket ? 0.65 : 0.88}
+					stroke={padColor}
+					strokeWidth={isPacket ? 1.3 : 1.65}
+					strokeOpacity={isPacket ? 0.68 : 0.92}
 					aria-hidden="true"
 				/>
 				<circle
@@ -2226,11 +2578,12 @@ function AxonMapCanvas({
 					data-pad-role="landing"
 					cx={route.endSocket.point.x}
 					cy={route.endSocket.point.y}
-					r="3.2"
-					fill="none"
-					stroke={sphereColor}
-					strokeWidth="1.25"
-					strokeOpacity="0.48"
+					r={isPacket ? 3.4 : 4.1}
+					fill="var(--axon-paper, #FFF9D9)"
+					fillOpacity={isPacket ? 0.65 : 0.88}
+					stroke={padColor}
+					strokeWidth={isPacket ? 1.3 : 1.65}
+					strokeOpacity={isPacket ? 0.68 : 0.92}
 					aria-hidden="true"
 				/>
 
@@ -2246,13 +2599,32 @@ function AxonMapCanvas({
 					false,
 				)}
 
+				{!isPacket ? (
+					<>
+						<circle
+							cx={route.startSocket.point.x}
+							cy={route.startSocket.point.y}
+							r="1.8"
+							fill={padColor}
+							aria-hidden="true"
+						/>
+						<circle
+							cx={route.endSocket.point.x}
+							cy={route.endSocket.point.y}
+							r="1.8"
+							fill={padColor}
+							aria-hidden="true"
+						/>
+					</>
+				) : null}
+
 				{renderUdpArrivalPulse(pipe, route, strokeColor, isActive, isAnimated)}
 			</g>
 		);
 	};
 
 	const renderPipePorts = (pipe: AxonPipe) => {
-		if (isPacketTransport(pipe.transport)) return null;
+		if (isOverheadArcPipe(pipe)) return null;
 
 		const fromPrism = prismMap.get(pipe.from);
 		const route = pipeRoutes.get(pipe.id);
@@ -2292,7 +2664,39 @@ function AxonMapCanvas({
 				data-dimmed={isDimmed ? "true" : "false"}
 				data-pipe-ports={pipe.id}
 			>
-				{/* Front-wall clipped overlay so pipes exit the dead-center of visible front walls cleanly */}
+				{/* 1. Paper contrast casing underneath the port socket collars on visible front walls */}
+				{startClipId ? (
+					<g clipPath={`url(#${startClipId})`}>
+						{renderPipeWallCasing(pipe, route)}
+					</g>
+				) : null}
+				{endClipId ? (
+					<g clipPath={`url(#${endClipId})`}>
+						{renderPipeWallCasing(pipe, route)}
+					</g>
+				) : null}
+
+				{/* 2. Mounted circular port socket collars on BOTH visible front-face exits and entries */}
+				{startIsFront ? (
+					<PortSocket
+						pt={route.startSocket.point}
+						color={strokeColor}
+						role="origin"
+						active={isActive}
+						includeCore={false}
+					/>
+				) : null}
+				{endIsFront ? (
+					<PortSocket
+						pt={route.endSocket.point}
+						color={strokeColor}
+						role="destination"
+						active={isActive}
+						includeCore={false}
+					/>
+				) : null}
+
+				{/* 3. Emerging & entering colored pipe strokes rendered ABOVE the port collars in z-order */}
 				{startClipId ? (
 					<g clipPath={`url(#${startClipId})`}>
 						{renderPipeGeometryPrimitives(
@@ -2304,12 +2708,10 @@ function AxonMapCanvas({
 							isConnecting,
 							connectSeq,
 							`${pipe.id}-start-wall`,
-							true,
+							false,
 						)}
 					</g>
 				) : null}
-
-				{/* Front-wall clipped overlay for reverse/incoming pipes entering a visible front face */}
 				{endClipId ? (
 					<g clipPath={`url(#${endClipId})`}>
 						{renderPipeGeometryPrimitives(
@@ -2321,18 +2723,28 @@ function AxonMapCanvas({
 							isConnecting,
 							connectSeq,
 							`${pipe.id}-end-wall`,
-							true,
+							false,
 						)}
 					</g>
 				) : null}
 
-				{/* Origin circular port socket mounted dead-center ONLY on visible front faces (se / sw) */}
+				{/* 4. Crisp center pin anchoring the pipe stem cleanly at the center of each visible socket */}
 				{startIsFront ? (
-					<PortSocket
-						pt={route.startSocket.point}
-						color={strokeColor}
-						role="origin"
-						active={isActive}
+					<circle
+						cx={route.startSocket.point.x}
+						cy={route.startSocket.point.y}
+						r={isActive ? 2.1 : 1.2}
+						fill={strokeColor}
+						aria-hidden="true"
+					/>
+				) : null}
+				{endIsFront ? (
+					<circle
+						cx={route.endSocket.point.x}
+						cy={route.endSocket.point.y}
+						r={isActive ? 1.85 : 1.1}
+						fill={strokeColor}
+						aria-hidden="true"
 					/>
 				) : null}
 			</g>
@@ -2613,6 +3025,16 @@ function AxonMapCanvas({
 								</feMerge>
 							</filter>
 
+							<filter
+								id={zoneFadeFilterId}
+								x="-28%"
+								y="-28%"
+								width="156%"
+								height="156%"
+							>
+								<feGaussianBlur in="SourceGraphic" stdDeviation="11" />
+							</filter>
+
 							{/* True 2:1 Risograph isometric diamond grid + fine dot grain */}
 							<pattern
 								id={gridPatternId}
@@ -2734,8 +3156,10 @@ function AxonMapCanvas({
 											connectedNodeIds !== null &&
 											!plate.zone.nodes.some((id) => connectedNodeIds.has(id));
 										const borderStyle = plate.zone.borderStyle ?? "dashed";
+										const isFaded = borderStyle === "fade";
+										const isCloud = plate.shape === "cloud";
 										const dashArray =
-											borderStyle === "solid"
+											borderStyle === "solid" || isFaded
 												? undefined
 												: borderStyle === "dotted"
 													? "2.5 4.5"
@@ -2754,27 +3178,47 @@ function AxonMapCanvas({
 												className={zoneClass}
 												data-zone-id={plate.zone.id}
 												data-zone-active={hasLiveNode ? "true" : "false"}
+												data-zone-shape={plate.shape}
+												data-zone-border={borderStyle}
 											>
-												<path
-													d={plate.leftLipPath}
-													fill={colors.lip}
-													fillOpacity={colors.lipOpacity}
-													stroke="none"
-												/>
-												<path
-													d={plate.rightLipPath}
-													fill={colors.lip}
-													fillOpacity={Math.min(0.36, colors.lipOpacity + 0.08)}
-													stroke="none"
-												/>
+												{!isFaded && !isCloud && plate.leftLipPath ? (
+													<>
+														<path
+															d={plate.leftLipPath}
+															fill={colors.lip}
+															fillOpacity={colors.lipOpacity}
+															stroke="none"
+														/>
+														<path
+															d={plate.rightLipPath}
+															fill={colors.lip}
+															fillOpacity={Math.min(0.36, colors.lipOpacity + 0.08)}
+															stroke="none"
+														/>
+													</>
+												) : null}
+												{!isFaded && isCloud ? (
+													<path
+														d={plate.surfacePath}
+														transform="translate(0, 4.5)"
+														fill={colors.lip}
+														fillOpacity={Number((colors.lipOpacity * 0.62).toFixed(3))}
+														stroke="none"
+													/>
+												) : null}
 												<path
 													d={plate.surfacePath}
 													fill={colors.fill}
-													fillOpacity={colors.fillOpacity}
-													stroke={colors.stroke}
-													strokeWidth={1.5}
+													fillOpacity={
+														isFaded
+															? Math.min(0.28, colors.fillOpacity + 0.09)
+															: colors.fillOpacity
+													}
+													stroke={isFaded ? "none" : colors.stroke}
+													strokeWidth={isFaded ? 0 : 1.5}
 													strokeDasharray={dashArray}
 													strokeLinejoin="round"
+													filter={isFaded ? `url(#${zoneFadeFilterId})` : undefined}
 													className="axon-zone-surface"
 												/>
 												<g

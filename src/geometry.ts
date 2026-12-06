@@ -99,11 +99,15 @@ export interface ZonePlateGeometry {
 	zone: AxonZone;
 	/** 4 isometric floor diamond/parallelogram vertices ordered [north, east, south, west] */
 	corners: [IsoPoint, IsoPoint, IsoPoint, IsoPoint];
-	/** Closed SVG path for the top surface of the isometric floor plate */
+	/** Resolved zone contour silhouette ("plate" | "cloud") */
+	shape: "plate" | "cloud";
+	/** Effective corner radius in SVG px applied to isometric plate corners */
+	cornerRadius: number;
+	/** Closed SVG path for the top surface of the isometric floor plate or cloud */
 	surfacePath: string;
-	/** Left front 3D plinth lip path (west -> south) */
+	/** Left front 3D plinth lip path (west -> south; empty for cloud/fade) */
 	leftLipPath: string;
-	/** Right front 3D plinth lip path (south -> east) */
+	/** Right front 3D plinth lip path (south -> east; empty for cloud/fade) */
 	rightLipPath: string;
 	/** Outer bounding box covering the floor plate and 3D plinth lip */
 	boundsRect: AxonRect;
@@ -441,13 +445,83 @@ function inflateRect(r: AxonRect, pad: number): AxonRect {
 	};
 }
 
-function pointInRect(pt: IsoPoint, r: AxonRect): boolean {
-	return (
-		pt.x >= r.x &&
-		pt.x <= r.x + r.width &&
-		pt.y >= r.y &&
-		pt.y <= r.y + r.height
-	);
+/**
+ * Exact Liang-Barsky line-segment vs. axis-aligned rectangle intersection test.
+ */
+export function segmentIntersectsRect(
+	a: IsoPoint,
+	b: IsoPoint,
+	rect: AxonRect,
+): boolean {
+	const minX = rect.x;
+	const maxX = rect.x + rect.width;
+	const minY = rect.y;
+	const maxY = rect.y + rect.height;
+	let t0 = 0;
+	let t1 = 1;
+	const dx = b.x - a.x;
+	const dy = b.y - a.y;
+	const checks: ReadonlyArray<readonly [number, number]> = [
+		[-dx, a.x - minX],
+		[dx, maxX - a.x],
+		[-dy, a.y - minY],
+		[dy, maxY - a.y],
+	];
+
+	for (const [p, q] of checks) {
+		if (Math.abs(p) < 1e-9) {
+			if (q < 0) return false;
+		} else {
+			const r = q / p;
+			if (p < 0) {
+				if (r > t1) return false;
+				if (r > t0) t0 = r;
+			} else {
+				if (r < t0) return false;
+				if (r < t1) t1 = r;
+			}
+		}
+	}
+
+	return t0 <= t1;
+}
+
+function computePrismBodyRect(prism: PrismGeometry, margin = 8): AxonRect {
+	const topEdge = prism.center.y - prism.d - prism.topLift;
+	return {
+		x: round1(prism.center.x - prism.w - margin),
+		y: round1(topEdge - margin),
+		width: round1(prism.w * 2 + margin * 2),
+		height: round1(prism.d * 2 + prism.visualHeight + prism.topLift + margin * 2),
+	};
+}
+
+function computePrismAccessoryRects(
+	prism: PrismGeometry,
+	margin = 4,
+): AxonRect[] {
+	const { node, center, d, visualHeight, topLift } = prism;
+	const topEdge = center.y - d - topLift;
+	const rects: AxonRect[] = [];
+	if (node.badge) {
+		const badgeWidth = Math.max(76, node.badge.length * 6.0 + 18);
+		rects.push({
+			x: round1(center.x - badgeWidth / 2 - margin),
+			y: round1(topEdge - 26 - margin),
+			width: round1(badgeWidth + margin * 2),
+			height: round1(18 + margin * 2),
+		});
+	}
+	if (node.subtitle) {
+		const subWidth = Math.max(60, node.subtitle.length * 6.0 + 14);
+		rects.push({
+			x: round1(center.x - subWidth / 2 - margin),
+			y: round1(center.y + d + visualHeight + 7 - margin),
+			width: round1(subWidth + margin * 2),
+			height: round1(16 + margin * 2),
+		});
+	}
+	return rects;
 }
 
 /**
@@ -1031,74 +1105,444 @@ function computeEndAngleDeg(
 	);
 }
 
-function buildRedirectCandidate(
-	from: PrismGeometry,
-	to: PrismGeometry,
-	normal: IsoPoint,
-): {
-	start: IsoPoint;
-	end: IsoPoint;
-	startSide: AxonPortSide;
-	endSide: AxonPortSide;
-	ctrl: IsoPoint;
-	outwardNormal: IsoPoint;
-	midPoint: IsoPoint;
-} {
-	const centerDist = Math.hypot(
-		to.center.x - from.center.x,
-		to.center.y - from.center.y,
-	);
-	const sideClearance =
-		Math.abs(normal.x) * Math.max(from.w, to.w) * 0.52 +
-		Math.abs(normal.y) * Math.max(from.d, to.d) * 0.65;
-	const provisionalBow = Math.max(
-		86,
-		Math.min(176, centerDist * 0.36 + sideClearance),
-	);
-	const provisionalTarget: IsoPoint = {
-		x: (from.center.x + to.center.x) / 2 + normal.x * provisionalBow,
-		y: (from.center.y + to.center.y) / 2 + normal.y * provisionalBow,
+function uvFromPt(pt: IsoPoint): { u: number; v: number } {
+	return {
+		u: (2 * pt.y + pt.x) / 4,
+		v: (2 * pt.y - pt.x) / 4,
+	};
+}
+
+function ptFromUV(u: number, v: number): IsoPoint {
+	return {
+		x: round2(2 * (u - v)),
+		y: round2(u + v),
+	};
+}
+
+function sideToDir(side: AxonPortSide): 0 | 1 | 2 | 3 {
+	switch (side) {
+		case "se":
+			return 0; // +U
+		case "nw":
+			return 1; // -U
+		case "sw":
+			return 2; // +V
+		case "ne":
+			return 3; // -V
+	}
+}
+
+function uniqueSortedCoords(
+	values: number[],
+	pinned: number[],
+	eps = 2.5,
+): number[] {
+	const sorted = [...values].sort((a, b) => a - b);
+	const merged: number[] = [];
+	for (const val of sorted) {
+		if (merged.length === 0 || val - merged[merged.length - 1] > eps) {
+			merged.push(val);
+		}
+	}
+	// Guarantee exact pinned endpoints exist in the grid
+	for (const p of pinned) {
+		let found = false;
+		for (let i = 0; i < merged.length; i += 1) {
+			if (Math.abs(merged[i] - p) <= eps) {
+				merged[i] = p;
+				found = true;
+				break;
+			}
+		}
+		if (!found) merged.push(p);
+	}
+	merged.sort((a, b) => a - b);
+	// Final dedupe after replacing pinned values
+	const clean: number[] = [];
+	for (const val of merged) {
+		if (clean.length === 0 || Math.abs(val - clean[clean.length - 1]) > 1e-4) {
+			clean.push(val);
+		}
+	}
+	return clean;
+}
+
+function polylineHitsAnyRect(
+	points: IsoPoint[],
+	rects: AxonRect[],
+	skipFirstSeg = false,
+	skipLastSeg = false,
+): boolean {
+	if (rects.length === 0 || points.length < 2) return false;
+	const startIdx = skipFirstSeg ? 1 : 0;
+	const endIdx = skipLastSeg ? points.length - 2 : points.length - 1;
+	for (let i = startIdx; i < endIdx; i += 1) {
+		const a = points[i];
+		const b = points[i + 1];
+		for (const r of rects) {
+			if (segmentIntersectsRect(a, b, r)) return true;
+		}
+	}
+	return false;
+}
+
+function computeSelfCoreRect(prism: PrismGeometry): AxonRect {
+	const { center, w, d, visualHeight } = prism;
+	const hw = w * 0.52;
+	const hd = d * 0.52;
+	return {
+		x: round1(center.x - hw),
+		y: round1(center.y - hd),
+		width: round1(hw * 2),
+		height: round1(hd * 2 + visualHeight * 0.55),
+	};
+}
+
+function routeOrthogonalHanan(
+	start: IsoPoint,
+	startSide: AxonPortSide,
+	end: IsoPoint,
+	endSide: AxonPortSide,
+	otherBodyRects: AxonRect[],
+	accessoryRects: AxonRect[],
+	selfCoreRects: AxonRect[],
+	stubLen = PIPE_STUB_LENGTH,
+): { points: IsoPoint[]; cost: number; bodyHits: number } {
+	const startInfo = getSideAxis(startSide);
+	const endInfo = getSideAxis(endSide);
+	const stubUnits = stubLen / Math.sqrt(5);
+
+	const fromStub = stepIsoAxis(start, startInfo.axis, startInfo.sign * stubUnits);
+	const toStub = stepIsoAxis(end, endInfo.axis, endInfo.sign * stubUnits);
+
+	let stubHits = 0;
+	for (const obs of otherBodyRects) {
+		if (segmentIntersectsRect(start, fromStub, obs)) stubHits += 1;
+		if (segmentIntersectsRect(toStub, end, obs)) stubHits += 1;
+	}
+
+	const startUV = uvFromPt(fromStub);
+	const endUV = uvFromPt(toStub);
+
+	const uCandidates: number[] = [
+		startUV.u,
+		endUV.u,
+		(startUV.u + endUV.u) / 2,
+	];
+	const vCandidates: number[] = [
+		startUV.v,
+		endUV.v,
+		(startUV.v + endUV.v) / 2,
+	];
+
+	const addRectCorridors = (rect: AxonRect, pads: readonly number[]) => {
+		const rCorners: IsoPoint[] = [
+			{ x: rect.x, y: rect.y },
+			{ x: rect.x + rect.width, y: rect.y },
+			{ x: rect.x + rect.width, y: rect.y + rect.height },
+			{ x: rect.x, y: rect.y + rect.height },
+		];
+		let uMin = Number.POSITIVE_INFINITY;
+		let uMax = Number.NEGATIVE_INFINITY;
+		let vMin = Number.POSITIVE_INFINITY;
+		let vMax = Number.NEGATIVE_INFINITY;
+		for (const c of rCorners) {
+			const uv = uvFromPt(c);
+			if (uv.u < uMin) uMin = uv.u;
+			if (uv.u > uMax) uMax = uv.u;
+			if (uv.v < vMin) vMin = uv.v;
+			if (uv.v > vMax) vMax = uv.v;
+		}
+		for (const pad of pads) {
+			uCandidates.push(uMin - pad, uMax + pad);
+			vCandidates.push(vMin - pad, vMax + pad);
+		}
 	};
 
-	const startPick = pickFaceCenterPort(from, provisionalTarget);
-	const endPick = pickFaceCenterPort(to, provisionalTarget);
-	const start = startPick.point;
-	const end = endPick.point;
+	for (const r of otherBodyRects) {
+		addRectCorridors(r, [10, 26]);
+	}
+	for (const r of selfCoreRects) {
+		addRectCorridors(r, [16]);
+	}
 
-	const seDx = end.x - start.x;
-	const seDy = end.y - start.y;
-	const seDist = Math.hypot(seDx, seDy) || 1;
-	const sn1 = { x: -seDy / seDist, y: seDx / seDist };
-	const sn2 = { x: seDy / seDist, y: -seDx / seDist };
-	const dot1 = sn1.x * normal.x + sn1.y * normal.y;
-	const dot2 = sn2.x * normal.x + sn2.y * normal.y;
-	const outward = dot1 >= dot2 ? sn1 : sn2;
+	const us = uniqueSortedCoords(uCandidates, [startUV.u, endUV.u]);
+	const vs = uniqueSortedCoords(vCandidates, [startUV.v, endUV.v]);
+	const nU = us.length;
+	const nV = vs.length;
 
-	const finalBow = Math.max(76, Math.min(168, seDist * 0.42 + sideClearance * 0.45));
-	const ctrl: IsoPoint = {
-		x: round1((start.x + end.x) / 2 + outward.x * finalBow),
-		y: round1((start.y + end.y) / 2 + outward.y * finalBow),
+	const findNearestIdx = (arr: number[], target: number): number => {
+		let best = 0;
+		let bestDist = Number.POSITIVE_INFINITY;
+		for (let i = 0; i < arr.length; i += 1) {
+			const dist = Math.abs(arr[i] - target);
+			if (dist < bestDist) {
+				bestDist = dist;
+				best = i;
+			}
+		}
+		return best;
 	};
-	const midPoint: IsoPoint = {
-		x: round1(0.25 * start.x + 0.5 * ctrl.x + 0.25 * end.x),
-		y: round1(0.25 * start.y + 0.5 * ctrl.y + 0.25 * end.y),
+
+	const startUi = findNearestIdx(us, startUV.u);
+	const startVi = findNearestIdx(vs, startUV.v);
+	const endUi = findNearestIdx(us, endUV.u);
+	const endVi = findNearestIdx(vs, endUV.v);
+
+	const startDir = sideToDir(startSide);
+	const endDir = sideToDir(endSide);
+	const endInwardDir = (endDir ^ 1) as 0 | 1 | 2 | 3;
+
+	const totalStates = nU * nV * 4;
+	const stateId = (ui: number, vi: number, dir: number) =>
+		((ui * nV + vi) << 2) | dir;
+
+	const dist = new Float64Array(totalStates);
+	dist.fill(Number.POSITIVE_INFINITY);
+	const prev = new Int32Array(totalStates);
+	prev.fill(-1);
+	const visited = new Uint8Array(totalStates);
+
+	// Cache screen points for every grid intersection
+	const gridPts: IsoPoint[] = new Array(nU * nV);
+	for (let ui = 0; ui < nU; ui += 1) {
+		for (let vi = 0; vi < nV; vi += 1) {
+			gridPts[ui * nV + vi] = ptFromUV(us[ui], vs[vi]);
+		}
+	}
+
+	// Simple binary min-heap for fast deterministic Dijkstra
+	const heapIds: number[] = [];
+	const heapCosts: number[] = [];
+	const pushHeap = (id: number, cost: number) => {
+		let i = heapIds.length;
+		heapIds.push(id);
+		heapCosts.push(cost);
+		while (i > 0) {
+			const p = (i - 1) >> 1;
+			if (heapCosts[p] <= cost) break;
+			heapIds[i] = heapIds[p];
+			heapCosts[i] = heapCosts[p];
+			i = p;
+		}
+		heapIds[i] = id;
+		heapCosts[i] = cost;
 	};
+	const popHeap = (): number => {
+		const top = heapIds[0];
+		const lastId = heapIds.pop()!;
+		const lastCost = heapCosts.pop()!;
+		if (heapIds.length > 0) {
+			let i = 0;
+			const len = heapIds.length;
+			while (true) {
+				const l = (i << 1) + 1;
+				const r = l + 1;
+				let smallest = i;
+				if (l < len && heapCosts[l] < lastCost) smallest = l;
+				if (
+					r < len &&
+					heapCosts[r] < (smallest === i ? lastCost : heapCosts[l])
+				) {
+					smallest = r;
+				}
+				if (smallest === i) break;
+				heapIds[i] = heapIds[smallest];
+				heapCosts[i] = heapCosts[smallest];
+				i = smallest;
+			}
+			heapIds[i] = lastId;
+			heapCosts[i] = lastCost;
+		}
+		return top;
+	};
+
+	const initialState = stateId(startUi, startVi, startDir);
+	dist[initialState] = 0;
+	pushHeap(initialState, 0);
+
+	const dU = [1, -1, 0, 0];
+	const dV = [0, 0, 1, -1];
+	const OBSTACLE_PENALTY = 1_000_000;
+	const ACCESSORY_PENALTY = 180;
+	const BEND_PENALTY = 68;
+
+	let bestGoalState = -1;
+	let bestGoalCost = Number.POSITIVE_INFINITY;
+
+	while (heapIds.length > 0) {
+		const cur = popHeap();
+		if (visited[cur]) continue;
+		visited[cur] = 1;
+
+		const curCost = dist[cur];
+		if (curCost >= bestGoalCost) break;
+
+		const curDir = cur & 3;
+		const cell = cur >> 2;
+		const ui = Math.floor(cell / nV);
+		const vi = cell % nV;
+
+		if (ui === endUi && vi === endVi && cur !== initialState) {
+			if (curDir !== endDir) {
+				const finalTurn = curDir === endInwardDir ? 0 : BEND_PENALTY;
+				const totalCost = curCost + finalTurn;
+				if (totalCost < bestGoalCost) {
+					bestGoalCost = totalCost;
+					bestGoalState = cur;
+				}
+			}
+			continue;
+		}
+
+		const pA = gridPts[ui * nV + vi];
+
+		for (let ndir = 0; ndir < 4; ndir += 1) {
+			// Strictly forbid 180° hairpin reversals
+			if (ndir === (curDir ^ 1)) continue;
+			const nui = ui + dU[ndir];
+			const nvi = vi + dV[ndir];
+			if (nui < 0 || nui >= nU || nvi < 0 || nvi >= nV) continue;
+
+			// Do not step into goal with a direction that forces a 180° reversal on the final stub
+			if (nui === endUi && nvi === endVi && ndir === endDir) continue;
+
+			const pB = gridPts[nui * nV + nvi];
+			const segLen = Math.hypot(pB.x - pA.x, pB.y - pA.y);
+			let stepCost = segLen + (ndir !== curDir ? BEND_PENALTY : 0);
+
+			let hitsBody = false;
+			for (const obs of otherBodyRects) {
+				if (segmentIntersectsRect(pA, pB, obs)) {
+					hitsBody = true;
+					break;
+				}
+			}
+			if (!hitsBody) {
+				for (const core of selfCoreRects) {
+					if (segmentIntersectsRect(pA, pB, core)) {
+						hitsBody = true;
+						break;
+					}
+				}
+			}
+			if (hitsBody) {
+				stepCost += OBSTACLE_PENALTY;
+			} else {
+				for (const acc of accessoryRects) {
+					if (segmentIntersectsRect(pA, pB, acc)) {
+						stepCost += ACCESSORY_PENALTY;
+						break;
+					}
+				}
+			}
+
+			const nextState = stateId(nui, nvi, ndir);
+			const nextCost = curCost + stepCost;
+			if (nextCost < dist[nextState]) {
+				dist[nextState] = nextCost;
+				prev[nextState] = cur;
+				pushHeap(nextState, nextCost);
+			}
+		}
+	}
+
+	if (bestGoalState === -1) {
+		const fallback = routeOrthogonalWithStubs(
+			start,
+			startSide,
+			end,
+			endSide,
+			0.5,
+			stubLen,
+		);
+		return {
+			points: fallback,
+			cost: 10_000_000,
+			bodyHits: 10,
+		};
+	}
+
+	// Reconstruct grid points from goal back to start
+	const gridPath: IsoPoint[] = [];
+	let trace = bestGoalState;
+	while (trace !== -1) {
+		const cell = trace >> 2;
+		const ui = Math.floor(cell / nV);
+		const vi = cell % nV;
+		gridPath.push(gridPts[ui * nV + vi]);
+		if (trace === initialState) break;
+		trace = prev[trace];
+	}
+	gridPath.reverse();
+
+	const raw: IsoPoint[] = [start, fromStub, ...gridPath, toStub, end];
+	const simplified = simplifyOrthogonalPolyline(raw);
+	const bodyHits =
+		stubHits +
+		(polylineHitsAnyRect(simplified, otherBodyRects) ? 1 : 0);
 
 	return {
+		points: simplified,
+		cost: bestGoalCost + stubHits * OBSTACLE_PENALTY,
+		bodyHits,
+	};
+}
+
+function buildOverheadArcRoute(
+	from: PrismGeometry,
+	to: PrismGeometry,
+): PipeRouteGeometry {
+	const start = getTopFaceCenter(from);
+	const end = getTopFaceCenter(to);
+	const dx = end.x - start.x;
+	const dy = end.y - start.y;
+	const dist = Math.hypot(dx, dy);
+	const archHeight = Math.max(104, Math.min(220, dist * 0.44));
+	const verticalness =
+		dist > 1e-6 ? Math.max(0, 1 - Math.abs(dx) / (Math.abs(dy) + 1e-6)) : 0;
+	const sideBow =
+		verticalness > 0.35 ? -Math.min(54, dist * 0.22 * verticalness) : 0;
+	const ctrl: IsoPoint = {
+		x: round1((start.x + end.x) / 2 + sideBow),
+		y: round1(Math.min(start.y, end.y) - archHeight),
+	};
+	const outwardNormal: IsoPoint = { x: 0, y: -1 };
+	const midPoint = sampleQuadBezier(
+		start,
+		ctrl,
+		end,
+		0.5,
+		outwardNormal,
+	).point;
+	const path = `M ${start.x} ${start.y} Q ${ctrl.x} ${ctrl.y} ${end.x} ${end.y}`;
+	const endAngleDeg = round1(
+		(Math.atan2(end.y - ctrl.y, end.x - ctrl.x) * 180) / Math.PI,
+	);
+
+	return {
+		path,
 		start,
 		end,
-		startSide: startPick.side,
-		endSide: endPick.side,
-		ctrl,
-		outwardNormal: outward,
+		startSocket: { point: start, side: "top" },
+		endSocket: { point: end, side: "top" },
 		midPoint,
+		labelPoint: midPoint,
+		endAngleDeg,
+		controlPoint: ctrl,
+		outwardNormal,
 	};
 }
 
 /**
  * Computes the complete SVG path, face-center endpoints, directional tangent angle,
- * and label midpoint for any pipe. When `obstaclePrisms` is provided, redirect
- * arcs automatically choose the clearest arch side around intermediate cubes.
+ * and label midpoint for any pipe:
+ * - Overhead arcs (`kind: "redirect"` or `transport: "udp" | "packet"`) launch from
+ *   the exact geometric top-face center of `from` and arch cleanly overhead to the
+ *   exact top-face center of `to`.
+ * - Floor pipes (`kind: "flow"` / `"sync"`) stay strictly orthogonal on the 2:1
+ *   isometric plane and automatically detour around intermediate node obstacles
+ *   when `obstaclePrisms` is provided.
  */
 export function computePipeRoute(
 	pipe: AxonPipe,
@@ -1109,119 +1553,18 @@ export function computePipeRoute(
 	const kind = pipe.kind ?? "flow";
 	const isPacket = pipe.transport === "udp" || pipe.transport === "packet";
 
-	// Periodic UDP / packet pipes launch from the exact geometric center of the source top face
-	// and soar via a high overhead Bezier arc to the exact geometric center of the destination top face.
-	if (isPacket) {
-		const start = getTopFaceCenter(from);
-		const end = getTopFaceCenter(to);
-		const dx = end.x - start.x;
-		const dy = end.y - start.y;
-		const dist = Math.hypot(dx, dy);
-		const archHeight = Math.max(108, Math.min(220, dist * 0.46));
-		const verticalness =
-			dist > 1e-6 ? Math.max(0, 1 - Math.abs(dx) / (Math.abs(dy) + 1e-6)) : 0;
-		const sideBow =
-			verticalness > 0.35 ? -Math.min(54, dist * 0.22 * verticalness) : 0;
-		const ctrl: IsoPoint = {
-			x: round1((start.x + end.x) / 2 + sideBow),
-			y: round1(Math.min(start.y, end.y) - archHeight),
-		};
-		const outwardNormal: IsoPoint = { x: 0, y: -1 };
-		const midPoint = sampleQuadBezier(
-			start,
-			ctrl,
-			end,
-			0.5,
-			outwardNormal,
-		).point;
-		const path = `M ${start.x} ${start.y} Q ${ctrl.x} ${ctrl.y} ${end.x} ${end.y}`;
-		const endAngleDeg = round1(
-			(Math.atan2(end.y - ctrl.y, end.x - ctrl.x) * 180) / Math.PI,
-		);
-
-		return {
-			path,
-			start,
-			end,
-			startSocket: { point: start, side: "top" },
-			endSocket: { point: end, side: "top" },
-			midPoint,
-			labelPoint: midPoint,
-			endAngleDeg,
-			controlPoint: ctrl,
-			outwardNormal,
-		};
+	// Overhead curved arcs (both `kind: "redirect"` and periodic UDP/packet pipes)
+	// always connect exact top-face center -> exact top-face center above the prisms.
+	if (isPacket || kind === "redirect") {
+		return buildOverheadArcRoute(from, to);
 	}
 
-	if (kind === "redirect") {
-		const dx = to.center.x - from.center.x;
-		const dy = to.center.y - from.center.y;
-		const dist = Math.hypot(dx, dy);
-		const nA = dist > 1e-6 ? { x: -dy / dist, y: dx / dist } : { x: 0, y: -1 };
-		const nB = dist > 1e-6 ? { x: dy / dist, y: -dx / dist } : { x: 0, y: 1 };
-		const normals = nA.y <= nB.y ? [nA, nB] : [nB, nA];
-
-		const obstacleRects =
-			obstaclePrisms && obstaclePrisms.length > 0
-				? obstaclePrisms.flatMap((p) => computeNodeObstacleRects(p, 4))
-				: [];
-
-		let chosen = buildRedirectCandidate(from, to, normals[0]);
-		if (obstacleRects.length > 0) {
-			let bestScore = Number.POSITIVE_INFINITY;
-			for (let idx = 0; idx < normals.length; idx += 1) {
-				const candidate = buildRedirectCandidate(from, to, normals[idx]);
-				let hits = 0;
-				const samples = [0.18, 0.3, 0.42, 0.5, 0.58, 0.7, 0.82];
-				for (const t of samples) {
-					const pt = sampleQuadBezier(
-						candidate.start,
-						candidate.ctrl,
-						candidate.end,
-						t,
-						candidate.outwardNormal,
-					).point;
-					for (const rect of obstacleRects) {
-						if (pointInRect(pt, rect)) {
-							hits += 1;
-						}
-					}
-				}
-				// Slight preference for the upward arch when collision counts tie
-				const score = hits * 100 + idx * 5;
-				if (score < bestScore) {
-					bestScore = score;
-					chosen = candidate;
-				}
-			}
-		}
-
-		const path = `M ${chosen.start.x} ${chosen.start.y} Q ${chosen.ctrl.x} ${chosen.ctrl.y} ${chosen.end.x} ${chosen.end.y}`;
-		const endAngleDeg = round1(
-			(Math.atan2(
-				chosen.end.y - chosen.ctrl.y,
-				chosen.end.x - chosen.ctrl.x,
-			) *
-				180) /
-				Math.PI,
-		);
-
-		return {
-			path,
-			start: chosen.start,
-			end: chosen.end,
-			startSocket: { point: chosen.start, side: chosen.startSide },
-			endSocket: { point: chosen.end, side: chosen.endSide },
-			midPoint: chosen.midPoint,
-			labelPoint: chosen.midPoint,
-			endAngleDeg,
-			controlPoint: chosen.ctrl,
-			outwardNormal: chosen.outwardNormal,
-		};
-	}
-
-	const { start, end, startSide, endSide } = selectPipePorts(from, to, kind);
-	const points = routeOrthogonalWithStubs(
+	const defaultPick = selectPipePorts(from, to, kind);
+	let start = defaultPick.start;
+	let end = defaultPick.end;
+	let startSide = defaultPick.startSide;
+	let endSide = defaultPick.endSide;
+	let points = routeOrthogonalWithStubs(
 		start,
 		startSide,
 		end,
@@ -1229,6 +1572,93 @@ export function computePipeRoute(
 		0.5,
 		PIPE_STUB_LENGTH,
 	);
+
+	const otherObstacles = (obstaclePrisms ?? []).filter(
+		(p) => p.node.id !== from.node.id && p.node.id !== to.node.id,
+	);
+
+	if (otherObstacles.length > 0) {
+		const otherBodyRects = otherObstacles.map((p) =>
+			computePrismBodyRect(p, 8),
+		);
+		const selfCoreRects = [computeSelfCoreRect(from), computeSelfCoreRect(to)];
+
+		const baselineHitsBody =
+			polylineHitsAnyRect(points, otherBodyRects) ||
+			polylineHitsAnyRect(points, selfCoreRects, true, true);
+
+		if (baselineHitsBody) {
+			const accessoryRects = otherObstacles.flatMap((p) =>
+				computePrismAccessoryRects(p, 4),
+			);
+			const fromSockets = getVisiblePortSockets(from);
+			const toSockets = getVisiblePortSockets(to);
+			const du = to.node.x - from.node.x;
+			const dv = to.node.y - from.node.y;
+
+			// Build prioritized natural candidate port pairs (default first, then directional alternates)
+			const candidateStartSides: AxonPortSide[] = [defaultPick.startSide];
+			const pushUniqueSide = (arr: AxonPortSide[], s: AxonPortSide) => {
+				if (!arr.includes(s)) arr.push(s);
+			};
+			pushUniqueSide(candidateStartSides, du >= 0 ? "se" : "nw");
+			pushUniqueSide(candidateStartSides, dv >= 0 ? "sw" : "ne");
+
+			const candidateEndSides: AxonPortSide[] = [defaultPick.endSide];
+			pushUniqueSide(candidateEndSides, du >= 0 ? "nw" : "se");
+			pushUniqueSide(candidateEndSides, dv >= 0 ? "ne" : "sw");
+
+			let bestResult: {
+				start: IsoPoint;
+				end: IsoPoint;
+				startSide: AxonPortSide;
+				endSide: AxonPortSide;
+				points: IsoPoint[];
+				score: number;
+			} | null = null;
+
+			for (const sSide of candidateStartSides) {
+				for (const eSide of candidateEndSides) {
+					const sPt = fromSockets[sSide];
+					const ePt = toSockets[eSide];
+					const isDefaultPair =
+						sSide === defaultPick.startSide && eSide === defaultPick.endSide;
+					const routed = routeOrthogonalHanan(
+						sPt,
+						sSide,
+						ePt,
+						eSide,
+						otherBodyRects,
+						accessoryRects,
+						selfCoreRects,
+						PIPE_STUB_LENGTH,
+					);
+					// Mild bias toward the default port pair when obstacle-free costs are nearly equal
+					const portSwitchBias = isDefaultPair ? 0 : 45;
+					const totalScore = routed.cost + portSwitchBias;
+					if (!bestResult || totalScore < bestResult.score) {
+						bestResult = {
+							start: sPt,
+							end: ePt,
+							startSide: sSide,
+							endSide: eSide,
+							points: routed.points,
+							score: totalScore,
+						};
+					}
+				}
+			}
+
+			if (bestResult) {
+				start = bestResult.start;
+				end = bestResult.end;
+				startSide = bestResult.startSide;
+				endSide = bestResult.endSide;
+				points = bestResult.points;
+			}
+		}
+	}
+
 	const midPoint = samplePolyline(points, 0.5).point;
 	const endAngleDeg = computeEndAngleDeg(points, start, end);
 
@@ -1400,6 +1830,7 @@ export function resolvePipeLabelPlacements(
 }
 
 const DEFAULT_ZONE_PADDING_GRID = 0.48;
+const DEFAULT_ZONE_CORNER_RADIUS = 22;
 const ZONE_GRID_TO_ISO_PX = 68;
 const ZONE_PLINTH_LIP_PX = 5;
 
@@ -1420,9 +1851,247 @@ function estimateZoneLabelSize(displayLabel: string): {
 	};
 }
 
+function midPt(a: IsoPoint, b: IsoPoint): IsoPoint {
+	return {
+		x: round1((a.x + b.x) / 2),
+		y: round1((a.y + b.y) / 2),
+	};
+}
+
+function shiftY(pt: IsoPoint, dy: number): IsoPoint {
+	return { x: pt.x, y: round1(pt.y + dy) };
+}
+
 /**
- * Computes the 2:1 isometric floor plate polygon, 3D plinth lip paths, and a
- * collision-free perimeter label placement for a single `AxonZone`.
+ * Builds a closed 2:1 isometric parallelogram surface path with smooth quadratic
+ * rounded corners, plus matching curved left/right 3D plinth lip paths.
+ */
+function buildRoundedZonePlatePaths(
+	north: IsoPoint,
+	east: IsoPoint,
+	south: IsoPoint,
+	west: IsoPoint,
+	requestedRadius: number,
+	lipPx: number,
+): {
+	surfacePath: string;
+	leftLipPath: string;
+	rightLipPath: string;
+	effectiveRadius: number;
+} {
+	const pts = [north, east, south, west];
+	const edgeLens = [
+		Math.hypot(east.x - north.x, east.y - north.y),
+		Math.hypot(south.x - east.x, south.y - east.y),
+		Math.hypot(west.x - south.x, west.y - south.y),
+		Math.hypot(north.x - west.x, north.y - west.y),
+	];
+	const minEdge = Math.min(...edgeLens);
+	const r = Math.max(0, Math.min(requestedRadius, minEdge * 0.42));
+
+	if (r <= 0.5) {
+		const surfacePath = `M ${north.x} ${north.y} L ${east.x} ${east.y} L ${south.x} ${south.y} L ${west.x} ${west.y} Z`;
+		const lipY = (pt: IsoPoint) => round1(pt.y + lipPx);
+		const leftLipPath = `M ${west.x} ${west.y} L ${south.x} ${south.y} L ${south.x} ${lipY(south)} L ${west.x} ${lipY(west)} Z`;
+		const rightLipPath = `M ${south.x} ${south.y} L ${east.x} ${east.y} L ${east.x} ${lipY(east)} L ${south.x} ${lipY(south)} Z`;
+		return { surfacePath, leftLipPath, rightLipPath, effectiveRadius: 0 };
+	}
+
+	const cornerGeom = pts.map((curr, i) => {
+		const prev = pts[(i + 3) % 4];
+		const next = pts[(i + 1) % 4];
+		const lenIn = Math.hypot(curr.x - prev.x, curr.y - prev.y) || 1;
+		const lenOut = Math.hypot(next.x - curr.x, next.y - curr.y) || 1;
+		const pIn: IsoPoint = {
+			x: round1(curr.x - ((curr.x - prev.x) / lenIn) * r),
+			y: round1(curr.y - ((curr.y - prev.y) / lenIn) * r),
+		};
+		const pOut: IsoPoint = {
+			x: round1(curr.x + ((next.x - curr.x) / lenOut) * r),
+			y: round1(curr.y + ((next.y - curr.y) / lenOut) * r),
+		};
+		const m01 = midPt(pIn, curr);
+		const m12 = midPt(curr, pOut);
+		const apex = midPt(m01, m12);
+		return { pIn, ctrl: curr, pOut, m01, m12, apex };
+	});
+
+	const [cN, cE, cS, cW] = cornerGeom;
+	const surfacePath = [
+		`M ${cN.pOut.x} ${cN.pOut.y}`,
+		`L ${cE.pIn.x} ${cE.pIn.y}`,
+		`Q ${cE.ctrl.x} ${cE.ctrl.y} ${cE.pOut.x} ${cE.pOut.y}`,
+		`L ${cS.pIn.x} ${cS.pIn.y}`,
+		`Q ${cS.ctrl.x} ${cS.ctrl.y} ${cS.pOut.x} ${cS.pOut.y}`,
+		`L ${cW.pIn.x} ${cW.pIn.y}`,
+		`Q ${cW.ctrl.x} ${cW.ctrl.y} ${cW.pOut.x} ${cW.pOut.y}`,
+		`L ${cN.pIn.x} ${cN.pIn.y}`,
+		`Q ${cN.ctrl.x} ${cN.ctrl.y} ${cN.pOut.x} ${cN.pOut.y}`,
+		"Z",
+	].join(" ");
+
+	// Rounded front-left lip (west apex -> south apex)
+	// Walking clockwise: south->west is cS.pOut -> cW.pIn; wait:
+	// clockwise order is north(0) -> east(1) -> south(2) -> west(3) -> north(0).
+	// So the SW edge goes from cS.pOut to cW.pIn, and the SE edge goes from cE.pOut to cS.pIn!
+	const wApexB = shiftY(cW.apex, lipPx);
+	const wM01B = shiftY(cW.m01, lipPx);
+	const wInB = shiftY(cW.pIn, lipPx);
+	const sOutB = shiftY(cS.pOut, lipPx);
+	const sM12B = shiftY(cS.m12, lipPx);
+	const sApexB = shiftY(cS.apex, lipPx);
+
+	const leftLipPath = [
+		`M ${cS.apex.x} ${cS.apex.y}`,
+		`Q ${cS.m12.x} ${cS.m12.y} ${cS.pOut.x} ${cS.pOut.y}`,
+		`L ${cW.pIn.x} ${cW.pIn.y}`,
+		`Q ${cW.m01.x} ${cW.m01.y} ${cW.apex.x} ${cW.apex.y}`,
+		`L ${wApexB.x} ${wApexB.y}`,
+		`Q ${wM01B.x} ${wM01B.y} ${wInB.x} ${wInB.y}`,
+		`L ${sOutB.x} ${sOutB.y}`,
+		`Q ${sM12B.x} ${sM12B.y} ${sApexB.x} ${sApexB.y}`,
+		"Z",
+	].join(" ");
+
+	// Rounded front-right lip (east apex -> south apex)
+	const eApexB = shiftY(cE.apex, lipPx);
+	const eM12B = shiftY(cE.m12, lipPx);
+	const eOutB = shiftY(cE.pOut, lipPx);
+	const sInB = shiftY(cS.pIn, lipPx);
+	const sM01B = shiftY(cS.m01, lipPx);
+
+	const rightLipPath = [
+		`M ${cE.apex.x} ${cE.apex.y}`,
+		`Q ${cE.m12.x} ${cE.m12.y} ${cE.pOut.x} ${cE.pOut.y}`,
+		`L ${cS.pIn.x} ${cS.pIn.y}`,
+		`Q ${cS.m01.x} ${cS.m01.y} ${cS.apex.x} ${cS.apex.y}`,
+		`L ${sApexB.x} ${sApexB.y}`,
+		`Q ${sM01B.x} ${sM01B.y} ${sInB.x} ${sInB.y}`,
+		`L ${eOutB.x} ${eOutB.y}`,
+		`Q ${eM12B.x} ${eM12B.y} ${eApexB.x} ${eApexB.y}`,
+		"Z",
+	].join(" ");
+
+	return {
+		surfacePath,
+		leftLipPath,
+		rightLipPath,
+		effectiveRadius: round1(r),
+	};
+}
+
+/**
+ * Builds an organic, scalloped 2:1 isometric cloud contour enclosing the
+ * padded zone diamond (`north -> east -> south -> west`).
+ */
+function buildIsometricCloudPath(
+	north: IsoPoint,
+	east: IsoPoint,
+	south: IsoPoint,
+	west: IsoPoint,
+): { surfacePath: string; puffPadX: number; puffPadY: number } {
+	const pts = [north, east, south, west];
+	const edgeNormals: IsoPoint[] = [
+		getFaceNormal("ne"),
+		getFaceNormal("se"),
+		getFaceNormal("sw"),
+		getFaceNormal("nw"),
+	];
+	// Outward diagonal unit vectors at each of the 4 diamond vertices
+	const cornerNormals: IsoPoint[] = [
+		{ x: 0, y: -1 },
+		{ x: 1, y: 0 },
+		{ x: 0, y: 1 },
+		{ x: -1, y: 0 },
+	];
+
+	const edgeLens = pts.map((p, i) => {
+		const n = pts[(i + 1) % 4];
+		return Math.hypot(n.x - p.x, n.y - p.y);
+	});
+	const minEdge = Math.min(...edgeLens);
+	const cornerInset = Math.max(14, Math.min(26, minEdge * 0.2));
+
+	const corners = pts.map((curr, i) => {
+		const prev = pts[(i + 3) % 4];
+		const next = pts[(i + 1) % 4];
+		const lenIn = Math.hypot(curr.x - prev.x, curr.y - prev.y) || 1;
+		const lenOut = Math.hypot(next.x - curr.x, next.y - curr.y) || 1;
+		return {
+			pIn: {
+				x: round1(curr.x - ((curr.x - prev.x) / lenIn) * cornerInset),
+				y: round1(curr.y - ((curr.y - prev.y) / lenIn) * cornerInset),
+			},
+			pOut: {
+				x: round1(curr.x + ((next.x - curr.x) / lenOut) * cornerInset),
+				y: round1(curr.y + ((next.y - curr.y) / lenOut) * cornerInset),
+			},
+			curr,
+			normal: cornerNormals[i],
+		};
+	});
+
+	const cmds: string[] = [`M ${corners[0].pOut.x} ${corners[0].pOut.y}`];
+	let maxPuff = 20;
+
+	for (let e = 0; e < 4; e += 1) {
+		const a = corners[e].pOut;
+		const b = corners[(e + 1) % 4].pIn;
+		const n = edgeNormals[e];
+		const span = Math.hypot(b.x - a.x, b.y - a.y);
+		const puffCount = Math.max(2, Math.min(6, Math.round(span / 82)));
+		const lobeLen = span / puffCount;
+		const baseAmp = Math.max(14, Math.min(26, lobeLen * 0.34));
+		if (baseAmp > maxPuff) maxPuff = baseAmp;
+
+		for (let k = 0; k < puffCount; k += 1) {
+			const t0 = k / puffCount;
+			const t1 = (k + 1) / puffCount;
+			const p0: IsoPoint = {
+				x: a.x + (b.x - a.x) * t0,
+				y: a.y + (b.y - a.y) * t0,
+			};
+			const p1: IsoPoint = {
+				x: round1(a.x + (b.x - a.x) * t1),
+				y: round1(a.y + (b.y - a.y) * t1),
+			};
+			// Gentle alternating lobe rhythm for organic cloud silhouette
+			const amp = baseAmp * ((e + k) % 2 === 0 ? 1.05 : 0.82);
+			const c1: IsoPoint = {
+				x: round1(p0.x + (p1.x - p0.x) * 0.22 + n.x * amp),
+				y: round1(p0.y + (p1.y - p0.y) * 0.22 + n.y * amp),
+			};
+			const c2: IsoPoint = {
+				x: round1(p0.x + (p1.x - p0.x) * 0.78 + n.x * amp),
+				y: round1(p0.y + (p1.y - p0.y) * 0.78 + n.y * amp),
+			};
+			cmds.push(`C ${c1.x} ${c1.y} ${c2.x} ${c2.y} ${p1.x} ${p1.y}`);
+		}
+
+		// Smooth corner puff wrapping around vertex (e + 1) % 4
+		const nextCorner = corners[(e + 1) % 4];
+		const cornerAmp = Math.min(18, cornerInset * 0.58);
+		const cCtrl: IsoPoint = {
+			x: round1(nextCorner.curr.x + nextCorner.normal.x * cornerAmp),
+			y: round1(nextCorner.curr.y + nextCorner.normal.y * cornerAmp),
+		};
+		cmds.push(
+			`Q ${cCtrl.x} ${cCtrl.y} ${nextCorner.pOut.x} ${nextCorner.pOut.y}`,
+		);
+	}
+
+	cmds.push("Z");
+	return {
+		surfacePath: cmds.join(" "),
+		puffPadX: Math.ceil(maxPuff * 1.05),
+		puffPadY: Math.ceil(maxPuff * 0.85),
+	};
+}
+
+/**
+ * Computes the 2:1 isometric floor plate (rounded by default) or scalloped cloud
+ * contour, 3D plinth lip paths, and a collision-free perimeter label placement
+ * for a single `AxonZone`.
  */
 export function computeZonePlateGeometry(
 	zone: AxonZone,
@@ -1480,20 +2149,50 @@ export function computeZonePlateGeometry(
 		west,
 	];
 
-	const surfacePath = `M ${north.x} ${north.y} L ${east.x} ${east.y} L ${south.x} ${south.y} L ${west.x} ${west.y} Z`;
-	const lipY = (pt: IsoPoint) => round1(pt.y + ZONE_PLINTH_LIP_PX);
-	const leftLipPath = `M ${west.x} ${west.y} L ${south.x} ${south.y} L ${south.x} ${lipY(south)} L ${west.x} ${lipY(west)} Z`;
-	const rightLipPath = `M ${south.x} ${south.y} L ${east.x} ${east.y} L ${east.x} ${lipY(east)} L ${south.x} ${lipY(south)} Z`;
+	const shape = zone.shape ?? "plate";
+	const isFaded = zone.borderStyle === "fade";
+	let surfacePath: string;
+	let leftLipPath = "";
+	let rightLipPath = "";
+	let cornerRadius = 0;
+	let extraPadX = isFaded ? 14 : 0;
+	let extraPadY = isFaded ? 14 : 0;
+
+	if (shape === "cloud") {
+		const cloud = buildIsometricCloudPath(north, east, south, west);
+		surfacePath = cloud.surfacePath;
+		extraPadX += cloud.puffPadX;
+		extraPadY += cloud.puffPadY;
+	} else {
+		const requestedRadius = zone.cornerRadius ?? DEFAULT_ZONE_CORNER_RADIUS;
+		const plate = buildRoundedZonePlatePaths(
+			north,
+			east,
+			south,
+			west,
+			requestedRadius,
+			ZONE_PLINTH_LIP_PX,
+		);
+		surfacePath = plate.surfacePath;
+		cornerRadius = plate.effectiveRadius;
+		if (!isFaded) {
+			leftLipPath = plate.leftLipPath;
+			rightLipPath = plate.rightLipPath;
+		}
+	}
 
 	const xs = corners.map((c) => c.x);
 	const ys = corners.map((c) => c.y);
-	const minX = Math.min(...xs);
-	const maxX = Math.max(...xs);
-	const minY = Math.min(...ys);
-	const maxY = Math.max(...ys) + ZONE_PLINTH_LIP_PX;
+	const minX = Math.min(...xs) - extraPadX;
+	const maxX = Math.max(...xs) + extraPadX;
+	const minY = Math.min(...ys) - extraPadY;
+	const maxY =
+		Math.max(...ys) +
+		extraPadY +
+		(shape === "plate" && !isFaded ? ZONE_PLINTH_LIP_PX : 0);
 	const boundsRect: AxonRect = {
-		x: minX,
-		y: minY,
+		x: round1(minX),
+		y: round1(minY),
 		width: round1(maxX - minX),
 		height: round1(maxY - minY),
 	};
@@ -1520,11 +2219,13 @@ export function computeZonePlateGeometry(
 		{ from: south, to: east, normal: getFaceNormal("se"), edgeBias: 18 },
 	];
 	const ts = [0.5, 0.32, 0.68, 0.18, 0.82];
-	const offsets = [14, 24, 0, 36];
+	const baseLabelOffset = shape === "cloud" ? 24 : 14;
+	const offsets =
+		shape === "cloud" ? [24, 34, 14, 44] : [14, 24, 0, 36];
 
 	let bestPoint: IsoPoint = {
-		x: round1((west.x + north.x) / 2 + edges[0].normal.x * 14),
-		y: round1((west.y + north.y) / 2 + edges[0].normal.y * 14),
+		x: round1((west.x + north.x) / 2 + edges[0].normal.x * baseLabelOffset),
+		y: round1((west.y + north.y) / 2 + edges[0].normal.y * baseLabelOffset),
 	};
 	let bestRect = makeCenteredRect(bestPoint, width, height);
 	let bestScore = Number.POSITIVE_INFINITY;
@@ -1559,7 +2260,7 @@ export function computeZonePlateGeometry(
 					penalty +
 					edge.edgeBias +
 					Math.abs(t - 0.5) * 18 +
-					Math.abs(offset - 14) * 0.4;
+					Math.abs(offset - baseLabelOffset) * 0.4;
 				if (score < bestScore) {
 					bestScore = score;
 					bestPoint = pt;
@@ -1572,6 +2273,8 @@ export function computeZonePlateGeometry(
 	return {
 		zone,
 		corners,
+		shape,
+		cornerRadius,
 		surfacePath,
 		leftLipPath,
 		rightLipPath,

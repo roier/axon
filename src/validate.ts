@@ -8,6 +8,7 @@ import type {
 	AxonMetricTone,
 	AxonNode,
 	AxonNodeShape,
+	AxonPacketShape,
 	AxonParseResult,
 	AxonPipe,
 	AxonPipeKind,
@@ -21,6 +22,7 @@ import type {
 	AxonViewBox,
 	AxonZone,
 	AxonZoneBorderStyle,
+	AxonZoneShape,
 	RisographPalette,
 } from "./types.js";
 
@@ -38,12 +40,15 @@ const VALID_PIPE_TRANSPORTS = new Set<AxonPipeTransport>([
 	"stream",
 	"packet",
 ]);
+const VALID_PACKET_SHAPES = new Set<AxonPacketShape>(["sphere", "cube"]);
 const VALID_METRIC_TONES = new Set<AxonMetricTone>(["good", "warn", "neutral"]);
 const VALID_ZONE_BORDER_STYLES = new Set<AxonZoneBorderStyle>([
 	"dashed",
 	"solid",
 	"dotted",
+	"fade",
 ]);
+const VALID_ZONE_SHAPES = new Set<AxonZoneShape>(["plate", "cloud"]);
 const VALID_THEME_TOKEN_KEYS = new Set<string>(THEME_TOKEN_KEYS);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -537,6 +542,30 @@ function validatePipes(
 				error: `Invalid pipe "${id}": "packetColor" must be a non-empty CSS color string.`,
 			};
 		}
+		let packetShape: AxonPacketShape | undefined;
+		if (raw.packetShape !== undefined) {
+			if (
+				typeof raw.packetShape !== "string" ||
+				!VALID_PACKET_SHAPES.has(raw.packetShape.trim() as AxonPacketShape)
+			) {
+				return {
+					error: `Invalid pipe "${id}": "packetShape" must be "sphere" or "cube".`,
+				};
+			}
+			packetShape = raw.packetShape.trim() as AxonPacketShape;
+		}
+		if (raw.packetJitter !== undefined) {
+			if (
+				typeof raw.packetJitter !== "number" ||
+				!Number.isFinite(raw.packetJitter) ||
+				raw.packetJitter < 0 ||
+				raw.packetJitter > 1
+			) {
+				return {
+					error: `Invalid pipe "${id}": "packetJitter" must be a finite number between 0 and 1.`,
+				};
+			}
+		}
 		if (raw.animated !== undefined && typeof raw.animated !== "boolean") {
 			return {
 				error: `Invalid pipe "${id}": "animated" must be a boolean.`,
@@ -557,6 +586,8 @@ function validatePipes(
 			packetColor: isNonEmptyString(raw.packetColor)
 				? raw.packetColor.trim()
 				: undefined,
+			packetShape,
+			packetJitter: raw.packetJitter,
 			animated: raw.animated ?? true,
 			color: isNonEmptyString(raw.color) ? raw.color.trim() : undefined,
 		});
@@ -859,10 +890,36 @@ function validateZones(
 				)
 			) {
 				return {
-					error: `Invalid zone "${id}": "borderStyle" must be "dashed", "solid", or "dotted".`,
+					error: `Invalid zone "${id}": "borderStyle" must be "dashed", "solid", "dotted", or "fade".`,
 				};
 			}
 			borderStyle = raw.borderStyle.trim() as AxonZoneBorderStyle;
+		}
+
+		let shape: AxonZoneShape | undefined;
+		if (raw.shape !== undefined) {
+			if (
+				typeof raw.shape !== "string" ||
+				!VALID_ZONE_SHAPES.has(raw.shape.trim() as AxonZoneShape)
+			) {
+				return {
+					error: `Invalid zone "${id}": "shape" must be "plate" or "cloud".`,
+				};
+			}
+			shape = raw.shape.trim() as AxonZoneShape;
+		}
+
+		if (raw.cornerRadius !== undefined) {
+			if (
+				typeof raw.cornerRadius !== "number" ||
+				!Number.isFinite(raw.cornerRadius) ||
+				raw.cornerRadius < 0 ||
+				raw.cornerRadius > 80
+			) {
+				return {
+					error: `Invalid zone "${id}": "cornerRadius" must be a finite number between 0 and 80.`,
+				};
+			}
 		}
 
 		if (raw.padding !== undefined) {
@@ -887,6 +944,8 @@ function validateZones(
 			palette,
 			color: isNonEmptyString(raw.color) ? raw.color.trim() : undefined,
 			borderStyle,
+			shape,
+			cornerRadius: raw.cornerRadius,
 			padding: raw.padding,
 		});
 	}

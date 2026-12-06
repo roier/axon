@@ -21,6 +21,7 @@ import {
 	getClusterSubCubeLayout,
 	getNodeStatus,
 	isFrontFaceSide,
+	isOverheadArcPipe,
 	isPacketTransport,
 	isoDiamondPoint,
 	resolveEffectivePalette,
@@ -155,14 +156,45 @@ function renderPortSocketSvg(
 	color: string,
 	paperColor: string,
 	prismStroke: string,
+	role: "origin" | "destination" = "origin",
+	includeCore = false,
 ): string {
+	const isOrigin = role === "origin";
+	const outerR = isOrigin ? "5.3" : "5.0";
+	const ringR = isOrigin ? "4.2" : "4.0";
+	const coreR = isOrigin ? "2.1" : "1.85";
 	return [
-		`<g class="axon-port-socket" data-port-role="origin" aria-hidden="true">`,
-		`<circle cx="${pt.x}" cy="${pt.y}" r="5.2" fill="${escapeXml(paperColor)}" stroke="${escapeXml(prismStroke)}" stroke-width="1.05"/>`,
-		`<circle cx="${pt.x}" cy="${pt.y}" r="4.2" fill="${escapeXml(paperColor)}" stroke="${escapeXml(color)}" stroke-width="1.85"/>`,
-		`<circle cx="${pt.x}" cy="${pt.y}" r="2.1" fill="${escapeXml(color)}"/>`,
+		`<g class="axon-port-socket" data-port-role="${role}" aria-hidden="true">`,
+		`<circle cx="${pt.x}" cy="${pt.y}" r="${outerR}" fill="${escapeXml(paperColor)}" stroke="${escapeXml(prismStroke)}" stroke-width="1.05"/>`,
+		`<circle cx="${pt.x}" cy="${pt.y}" r="${ringR}" fill="${escapeXml(paperColor)}" stroke="${escapeXml(color)}" stroke-width="1.85"/>`,
+		includeCore
+			? `<circle cx="${pt.x}" cy="${pt.y}" r="${coreR}" fill="${escapeXml(color)}"/>`
+			: "",
 		`</g>`,
 	].join("");
+}
+
+function renderPacketGlyphSvg(
+	shape: "sphere" | "cube",
+	escColor: string,
+	escPrismStroke: string,
+): string {
+	if (shape === "cube") {
+		const box = buildIsoBoxPaths(0, -1.8, 5.4, 2.7, 4.4);
+		return (
+			`<circle cx="0" cy="0" r="8.2" fill="${escColor}" opacity="0.2"/>` +
+			`<path d="${box.left}" fill="${escColor}" fill-opacity="0.88" stroke="${escPrismStroke}" stroke-width="1.15" stroke-linejoin="round"/>` +
+			`<path d="${box.right}" fill="${escColor}" stroke="${escPrismStroke}" stroke-width="1.15" stroke-linejoin="round"/>` +
+			`<path d="${box.right}" fill="#1E120D" fill-opacity="0.24" stroke="none"/>` +
+			`<path d="${box.top}" fill="#FFFFFF" stroke="${escPrismStroke}" stroke-width="1.15" stroke-linejoin="round"/>` +
+			`<path d="${box.top}" fill="${escColor}" fill-opacity="0.34" stroke="none"/>`
+		);
+	}
+	return (
+		`<circle cx="0" cy="0" r="7.4" fill="${escColor}" opacity="0.22"/>` +
+		`<circle cx="0" cy="0" r="4.5" fill="${escColor}" stroke="${escPrismStroke}" stroke-width="1.45"/>` +
+		`<circle cx="-1.3" cy="-1.3" r="1.25" fill="#FFFFFF" opacity="0.78"/>`
+	);
 }
 
 function renderShapeBodySvg(
@@ -399,6 +431,7 @@ function renderPipePrimitivesSvg(
 	}
 
 	if (isPacket) {
+		const packetShape = pipe.packetShape ?? "sphere";
 		parts.push(
 			`<path d="${escPath}" class="axon-pipe-guide" fill="none" stroke="${escColor}" stroke-opacity="${withPaperCasing ? 0.62 : 0.44}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2.5 5.5"/>`,
 		);
@@ -410,13 +443,13 @@ function renderPipePrimitivesSvg(
 						: Number((0.28 + (idx * 0.44) / (packetCount - 1)).toFixed(3));
 				return samplePipeRoute(route, t).point;
 			});
-			parts.push(`<g class="axon-udp-layer" aria-hidden="true">`);
+			parts.push(
+				`<g class="axon-udp-layer" data-packet-shape="${packetShape}" aria-hidden="true">`,
+			);
 			for (const pt of samples) {
 				parts.push(
 					`<g class="axon-udp-static-dot" transform="translate(${pt.x}, ${pt.y})">` +
-						`<circle cx="0" cy="0" r="7.4" fill="${escSphere}" opacity="0.22"/>` +
-						`<circle cx="0" cy="0" r="4.5" fill="${escSphere}" stroke="${escPrismStroke}" stroke-width="1.45"/>` +
-						`<circle cx="-1.3" cy="-1.3" r="1.25" fill="#FFFFFF" opacity="0.78"/>` +
+						renderPacketGlyphSvg(packetShape, escSphere, escPrismStroke) +
 						`</g>`,
 				);
 			}
@@ -469,6 +502,7 @@ export function renderStaticSvg(
 	const idPrefix = (options.idPrefix ?? "axon").replace(/[^a-zA-Z0-9_-]/g, "");
 	const shadowFilterId = `${idPrefix}_shadow`;
 	const shadowActiveFilterId = `${idPrefix}_shadow_active`;
+	const zoneFadeFilterId = `${idPrefix}_zone_fade`;
 	const gridPatternId = `${idPrefix}_grid`;
 	const gridGradId = `${idPrefix}_grid_grad`;
 	const gridMaskId = `${idPrefix}_grid_mask`;
@@ -496,7 +530,7 @@ export function renderStaticSvg(
 	const activePipes = spec.pipes.filter((p) => activePipeSet.has(p.id));
 	const topPacketPadNodeIds = new Set<string>();
 	for (const pipe of activePipes) {
-		if (isPacketTransport(pipe.transport)) {
+		if (isOverheadArcPipe(pipe)) {
 			topPacketPadNodeIds.add(pipe.from);
 			topPacketPadNodeIds.add(pipe.to);
 		}
@@ -561,8 +595,10 @@ export function renderStaticSvg(
 			(id) => getNodeStatus(currentStage, id) !== "hidden",
 		);
 		const borderStyle = plate.zone.borderStyle ?? "dashed";
+		const isFaded = borderStyle === "fade";
+		const isCloud = plate.shape === "cloud";
 		const dashAttr =
-			borderStyle === "solid"
+			borderStyle === "solid" || isFaded
 				? ""
 				: borderStyle === "dotted"
 					? ' stroke-dasharray="2.5 4.5"'
@@ -571,11 +607,25 @@ export function renderStaticSvg(
 			? "axon-zone-plate"
 			: "axon-zone-plate axon-zone-plate--inactive";
 
+		const lipsMarkup =
+			!isFaded && !isCloud && plate.leftLipPath
+				? `<path d="${plate.leftLipPath}" fill="${escapeXml(colors.lip)}" fill-opacity="${colors.lipOpacity}" stroke="none"/>` +
+					`<path d="${plate.rightLipPath}" fill="${escapeXml(colors.lip)}" fill-opacity="${Math.min(0.36, colors.lipOpacity + 0.08)}" stroke="none"/>`
+				: !isFaded && isCloud
+					? `<path d="${plate.surfacePath}" transform="translate(0, 4.5)" fill="${escapeXml(colors.lip)}" fill-opacity="${Number((colors.lipOpacity * 0.62).toFixed(3))}" stroke="none"/>`
+					: "";
+
+		const surfaceFillOpacity = isFaded
+			? Math.min(0.28, colors.fillOpacity + 0.09)
+			: colors.fillOpacity;
+		const surfaceStrokeAttrs = isFaded
+			? ` stroke="none" filter="url(#${zoneFadeFilterId})"`
+			: ` stroke="${escapeXml(colors.stroke)}" stroke-width="1.5"${dashAttr} stroke-linejoin="round"`;
+
 		zonesSvg.push(
-			`<g class="${zoneClass}" data-zone-id="${escapeXml(plate.zone.id)}" data-zone-active="${hasLiveNode ? "true" : "false"}">` +
-				`<path d="${plate.leftLipPath}" fill="${escapeXml(colors.lip)}" fill-opacity="${colors.lipOpacity}" stroke="none"/>` +
-				`<path d="${plate.rightLipPath}" fill="${escapeXml(colors.lip)}" fill-opacity="${Math.min(0.36, colors.lipOpacity + 0.08)}" stroke="none"/>` +
-				`<path class="axon-zone-surface" d="${plate.surfacePath}" fill="${escapeXml(colors.fill)}" fill-opacity="${colors.fillOpacity}" stroke="${escapeXml(colors.stroke)}" stroke-width="1.5"${dashAttr} stroke-linejoin="round"/>` +
+			`<g class="${zoneClass}" data-zone-id="${escapeXml(plate.zone.id)}" data-zone-active="${hasLiveNode ? "true" : "false"}" data-zone-shape="${plate.shape}" data-zone-border="${borderStyle}">` +
+				lipsMarkup +
+				`<path class="axon-zone-surface" d="${plate.surfacePath}" fill="${escapeXml(colors.fill)}" fill-opacity="${surfaceFillOpacity}"${surfaceStrokeAttrs}/>` +
 				`<g class="axon-zone-label" transform="translate(${plate.labelPlacement.point.x}, ${plate.labelPlacement.point.y})">` +
 				`<rect x="${-plate.labelPlacement.width / 2}" y="${-plate.labelPlacement.height / 2}" width="${plate.labelPlacement.width}" height="${plate.labelPlacement.height}" rx="6" fill="${escapeXml(colors.labelBg)}" stroke="${escapeXml(colors.labelBorder)}" stroke-width="1.25"/>` +
 				`<text x="0" y="3.2" text-anchor="middle" font-family="${escapeXml(SVG_MONO_FONT)}" font-size="8.5" font-weight="700" letter-spacing="0.03em" fill="${escapeXml(colors.labelText)}">${escapeXml(plate.displayLabel)}</text>` +
@@ -585,7 +635,7 @@ export function renderStaticSvg(
 	}
 
 	// Pipes layer (behind prisms so rear-face nw/ne entries tuck behind perspective;
-	// overhead UDP/packet pipes render in foreground .axon-packets-layer)
+	// overhead arcs — redirect + UDP/packet — render in foreground .axon-packets-layer)
 	const pipesSvg: string[] = [];
 	const packetsSvg: string[] = [];
 	for (const pipe of activePipes) {
@@ -596,12 +646,23 @@ export function renderStaticSvg(
 		const strokeColor = resolvePipeColor(pipe, fromPalette, resolvedTheme.name);
 		const isPacket = isPacketTransport(pipe.transport);
 
-		if (isPacket) {
-			const sphereColor = escapeXml(pipe.packetColor ?? strokeColor);
-			const launchPad = `<circle class="axon-udp-pad" data-pad-role="launch" cx="${route.startSocket.point.x}" cy="${route.startSocket.point.y}" r="3.2" fill="none" stroke="${sphereColor}" stroke-width="1.25" stroke-opacity="0.48"/>`;
-			const landingPad = `<circle class="axon-udp-pad" data-pad-role="landing" cx="${route.endSocket.point.x}" cy="${route.endSocket.point.y}" r="3.2" fill="none" stroke="${sphereColor}" stroke-width="1.25" stroke-opacity="0.48"/>`;
+		if (isOverheadArcPipe(pipe)) {
+			const padColor = escapeXml(
+				isPacket ? (pipe.packetColor ?? strokeColor) : strokeColor,
+			);
+			const escPaper = escapeXml(paletteTokens.paper);
+			const padR = isPacket ? "3.4" : "4.1";
+			const padSw = isPacket ? "1.3" : "1.65";
+			const padFillOp = isPacket ? "0.65" : "0.88";
+			const padStrokeOp = isPacket ? "0.68" : "0.92";
+			const launchPad = `<circle class="axon-udp-pad" data-pad-role="launch" cx="${route.startSocket.point.x}" cy="${route.startSocket.point.y}" r="${padR}" fill="${escPaper}" fill-opacity="${padFillOp}" stroke="${padColor}" stroke-width="${padSw}" stroke-opacity="${padStrokeOp}"/>`;
+			const landingPad = `<circle class="axon-udp-pad" data-pad-role="landing" cx="${route.endSocket.point.x}" cy="${route.endSocket.point.y}" r="${padR}" fill="${escPaper}" fill-opacity="${padFillOp}" stroke="${padColor}" stroke-width="${padSw}" stroke-opacity="${padStrokeOp}"/>`;
+			const centerPins = !isPacket
+				? `<circle cx="${route.startSocket.point.x}" cy="${route.startSocket.point.y}" r="1.8" fill="${padColor}"/>` +
+					`<circle cx="${route.endSocket.point.x}" cy="${route.endSocket.point.y}" r="1.8" fill="${padColor}"/>`
+				: "";
 			packetsSvg.push(
-				`<g class="axon-pipe-group axon-packet-group" data-pipe-id="${escapeXml(pipe.id)}" data-kind="${pipe.kind ?? "flow"}" data-transport="udp">` +
+				`<g class="axon-pipe-group axon-packet-group" data-pipe-id="${escapeXml(pipe.id)}" data-kind="${pipe.kind ?? "flow"}" data-transport="${isPacket ? "udp" : "tcp"}">` +
 					launchPad +
 					landingPad +
 					renderPipePrimitivesSvg(
@@ -612,6 +673,7 @@ export function renderStaticSvg(
 						paletteTokens.prismStroke,
 						false,
 					) +
+					centerPins +
 					`</g>`,
 			);
 			continue;
@@ -732,10 +794,10 @@ export function renderStaticSvg(
 		);
 	}
 
-	// Foreground ports layer (visible front-face se / sw clipped overlays + dead-center origin port dots, zero arrows)
+	// Foreground ports layer (visible front-face se / sw port collars + pipe overlays ABOVE collars in z-order)
 	const portsSvg: string[] = [];
 	for (const pipe of activePipes) {
-		if (isPacketTransport(pipe.transport)) continue;
+		if (isOverheadArcPipe(pipe)) continue;
 		const fromPrism = prismMap.get(pipe.from);
 		const route = pipeRoutes.get(pipe.id);
 		if (!fromPrism || !route) continue;
@@ -746,6 +808,10 @@ export function renderStaticSvg(
 
 		const fromPalette = resolvePalette(fromPrism.node.palette, spec.palettes);
 		const strokeColor = resolvePipeColor(pipe, fromPalette, resolvedTheme.name);
+		const escColor = escapeXml(strokeColor);
+		const escPaper = escapeXml(paletteTokens.paper);
+		const escPath = escapeXml(route.path);
+		const casingWidth = pipe.kind === "redirect" ? 5.0 : 5.6;
 
 		const fromIdx = nodeIndexMap.get(pipe.from);
 		const toIdx = nodeIndexMap.get(pipe.to);
@@ -759,6 +825,43 @@ export function renderStaticSvg(
 				: null;
 
 		const groupParts: string[] = [];
+		// 1. Paper casing under collars
+		if (startClipId) {
+			groupParts.push(
+				`<g clip-path="url(#${startClipId})"><path d="${escPath}" class="axon-pipe-wall-casing" fill="none" stroke="${escPaper}" stroke-width="${casingWidth}" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.94"/></g>`,
+			);
+		}
+		if (endClipId) {
+			groupParts.push(
+				`<g clip-path="url(#${endClipId})"><path d="${escPath}" class="axon-pipe-wall-casing" fill="none" stroke="${escPaper}" stroke-width="${casingWidth}" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.94"/></g>`,
+			);
+		}
+		// 2. Port socket collars on BOTH visible front exits & entries
+		if (startIsFront) {
+			groupParts.push(
+				renderPortSocketSvg(
+					route.startSocket.point,
+					strokeColor,
+					paletteTokens.paper,
+					paletteTokens.prismStroke,
+					"origin",
+					false,
+				),
+			);
+		}
+		if (endIsFront) {
+			groupParts.push(
+				renderPortSocketSvg(
+					route.endSocket.point,
+					strokeColor,
+					paletteTokens.paper,
+					paletteTokens.prismStroke,
+					"destination",
+					false,
+				),
+			);
+		}
+		// 3. Colored pipe streams rendered ABOVE the port collars
 		if (startClipId) {
 			groupParts.push(
 				`<g clip-path="url(#${startClipId})">${renderPipePrimitivesSvg(
@@ -767,7 +870,7 @@ export function renderStaticSvg(
 					strokeColor,
 					paletteTokens.paper,
 					paletteTokens.prismStroke,
-					true,
+					false,
 				)}</g>`,
 			);
 		}
@@ -779,18 +882,19 @@ export function renderStaticSvg(
 					strokeColor,
 					paletteTokens.paper,
 					paletteTokens.prismStroke,
-					true,
+					false,
 				)}</g>`,
 			);
 		}
+		// 4. Crisp center pins
 		if (startIsFront) {
 			groupParts.push(
-				renderPortSocketSvg(
-					route.startSocket.point,
-					strokeColor,
-					paletteTokens.paper,
-					paletteTokens.prismStroke,
-				),
+				`<circle cx="${route.startSocket.point.x}" cy="${route.startSocket.point.y}" r="2.1" fill="${escColor}"/>`,
+			);
+		}
+		if (endIsFront) {
+			groupParts.push(
+				`<circle cx="${route.endSocket.point.x}" cy="${route.endSocket.point.y}" r="1.85" fill="${escColor}"/>`,
 			);
 		}
 
@@ -865,6 +969,9 @@ export function renderStaticSvg(
 		`<feFlood flood-color="${escapeXml(paletteTokens.accent)}" flood-opacity="0.32" result="color"/>` +
 		`<feComposite in="color" in2="offsetBlur" operator="in" result="shadow"/>` +
 		`<feMerge><feMergeNode in="shadow"/></feMerge>` +
+		`</filter>` +
+		`<filter id="${zoneFadeFilterId}" x="-28%" y="-28%" width="156%" height="156%">` +
+		`<feGaussianBlur in="SourceGraphic" stdDeviation="11"/>` +
 		`</filter>` +
 		`<pattern id="${gridPatternId}" width="64" height="32" patternUnits="userSpaceOnUse">` +
 		`<path d="M 32 0 L 64 16 L 32 32 L 0 16 Z" fill="none" stroke="${escapeXml(paletteTokens.grid)}" stroke-width="0.85" class="axon-grid-line"/>` +

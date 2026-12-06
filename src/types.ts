@@ -72,6 +72,8 @@ export type AxonPipeKind = "flow" | "redirect" | "sync";
 
 export type AxonPipeTransport = "tcp" | "udp" | "stream" | "packet";
 
+export type AxonPacketShape = "sphere" | "cube";
+
 export interface AxonPipe {
 	/** Unique identifier referenced by stage.activePipes */
 	id: string;
@@ -83,17 +85,21 @@ export interface AxonPipe {
 	label?: string;
 	/** Visual routing style: orthogonal flow, elevated curved redirect arc, or side sync */
 	kind?: AxonPipeKind;
-	/** Transport visualization mode: persistent stream ("tcp" | "stream", default) or periodic datagram spheres ("udp" | "packet") */
+	/** Transport visualization mode: persistent stream ("tcp" | "stream", default) or periodic datagram packets ("udp" | "packet") */
 	transport?: AxonPipeTransport;
-	/** Interval in milliseconds between periodic sphere launches for UDP/packet pipes (default: 2200) */
+	/** Interval in milliseconds between periodic packet launches for UDP/packet pipes (default: 2200) */
 	packetIntervalMs?: number;
-	/** Travel duration in milliseconds for each UDP/packet sphere from source to destination (default: 1100) */
+	/** Travel duration in milliseconds for each UDP/packet payload from source to destination (default: 1100) */
 	packetDurationMs?: number;
-	/** Number of staggered spheres launched per periodic burst (1–4, default: 1) */
+	/** Number of staggered packets launched per periodic burst (1–4, default: 1) */
 	packetCount?: number;
-	/** Custom fill color for UDP/packet spheres (defaults to pipe color) */
+	/** Custom fill color for UDP/packet payloads (defaults to pipe color) */
 	packetColor?: string;
-	/** Enable animated packet dashes or spheres (default: true when active) */
+	/** Geometric silhouette for periodic UDP/packet payloads ("sphere" | "cube", default: "sphere") */
+	packetShape?: AxonPacketShape;
+	/** Organic timing & pitch randomness factor (0–1, default: 0) so packets feel less metronomic */
+	packetJitter?: number;
+	/** Enable animated packet dashes or payloads (default: true when active) */
 	animated?: boolean;
 	/** Custom stroke hex/CSS color override */
 	color?: string;
@@ -216,7 +222,9 @@ export interface ResolvedAxonAnimation {
 	spotlightDimOpacity: number;
 }
 
-export type AxonZoneBorderStyle = "dashed" | "solid" | "dotted";
+export type AxonZoneBorderStyle = "dashed" | "solid" | "dotted" | "fade";
+
+export type AxonZoneShape = "plate" | "cloud";
 
 export interface AxonZone {
 	/** Unique zone identifier */
@@ -231,8 +239,12 @@ export interface AxonZone {
 	palette?: AxonPaletteName;
 	/** Optional custom stroke/accent CSS color override */
 	color?: string;
-	/** Floor plate border style (default: "dashed") */
+	/** Floor plate border style ("dashed" | "solid" | "dotted" | "fade", default: "dashed") */
 	borderStyle?: AxonZoneBorderStyle;
+	/** Floor zone contour silhouette ("plate" | "cloud", default: "plate") */
+	shape?: AxonZoneShape;
+	/** Corner rounding radius in SVG px for isometric plates (0–80, default: 22) */
+	cornerRadius?: number;
 	/** Isometric floor padding around enclosed nodes in grid units (default: 0.48) */
 	padding?: number;
 }
@@ -270,7 +282,22 @@ export type AxonSoundEvent =
 	| "stage-drop"
 	| "switch"
 	| "zoom-in"
-	| "zoom-out";
+	| "zoom-out"
+	| "packet-send"
+	| "packet-arrive";
+
+export interface AxonSoundEventDetail {
+	/** Pipe ID associated with a packet sound event */
+	pipeId?: string;
+	/** Source node ID for packet sound events */
+	from?: string;
+	/** Destination node ID for packet sound events */
+	to?: string;
+	/** Packet payload shape ("sphere" | "cube") */
+	shape?: AxonPacketShape;
+	/** Suggested randomized pitch multiplier (around 1.0) for organic variation */
+	pitch?: number;
+}
 
 export type AxonNodeStatus =
 	| "active"
@@ -292,7 +319,7 @@ export interface AxonMapProps {
 	/** Called when a user selects/focuses or clears a node */
 	onNodeSelect?: (node: AxonNode | null) => void;
 	/** Optional audio hook — plugs straight into Web Audio engines like Tono */
-	onSoundEvent?: (event: AxonSoundEvent) => void;
+	onSoundEvent?: (event: AxonSoundEvent, detail?: AxonSoundEventDetail) => void;
 	/** Optional extra CSS class on the root container */
 	className?: string;
 	/** Visual theme preset ("light" | "dark" | "print") or custom theme tokens (overrides spec.theme) */

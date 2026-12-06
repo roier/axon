@@ -36,6 +36,12 @@ export function isPacketTransport(transport?: AxonPipeTransport): boolean {
 	return transport === "udp" || transport === "packet";
 }
 
+export function isOverheadArcPipe(
+	pipe: Pick<AxonPipe, "kind" | "transport">,
+): boolean {
+	return pipe.kind === "redirect" || isPacketTransport(pipe.transport);
+}
+
 export function isFrontFaceSide(
 	side: AxonPortSide | "top" | "rim",
 ): side is "se" | "sw" {
@@ -44,9 +50,9 @@ export function isFrontFaceSide(
 
 /**
  * Builds an SVG clip path matching a prism's visible front wall (`se` or `sw`),
- * expanded slightly (+1.1px) along the outer border so pipes emerging from or
+ * expanded slightly (+2.0px) along the outer border so pipes emerging from or
  * entering the exact face center cross the front wall and outer prism stroke
- * cleanly without any gap or double-alpha overlap on the paper background.
+ * cleanly without any gap or seam.
  */
 export function buildFrontFaceClipPath(
 	prism: PrismGeometry,
@@ -55,7 +61,7 @@ export function buildFrontFaceClipPath(
 	const { center, w, d, shape, visualHeight } = prism;
 	const cx = center.x;
 	const cy = center.y;
-	const pad = 1.1;
+	const pad = 2.0;
 
 	if (shape === "cylinder") {
 		const rx = Number((w * 0.88).toFixed(2));

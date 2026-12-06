@@ -17,6 +17,7 @@ import {
 	rectsIntersect,
 	renderStaticSvg,
 	resolvePipeLabelPlacements,
+	segmentIntersectsRect,
 } from "../src/index.js";
 
 const rootDir = resolve(import.meta.dirname, "..");
@@ -186,7 +187,25 @@ describe("Docker Compose architecture extractor (fromDockerCompose & CLI)", () =
 			const fromPrism = prismMap.get(pipe.from);
 			const toPrism = prismMap.get(pipe.to);
 			if (fromPrism && toPrism) {
-				routes.set(pipe.id, computePipeRoute(pipe, fromPrism, toPrism));
+				routes.set(pipe.id, computePipeRoute(pipe, fromPrism, toPrism, prisms));
+			}
+		}
+
+		// Verify ZERO orthogonal pipes pass underneath unrelated prism bodies
+		// (specifically guarantees api->rabbitmq avoids redis and nginx->api avoids web)
+		for (const pipe of spec.pipes) {
+			const route = routes.get(pipe.id);
+			if (!route?.polyline) continue;
+			const pts = route.polyline;
+			for (const other of prisms) {
+				if (other.node.id === pipe.from || other.node.id === pipe.to) continue;
+				const bodyRect = computeNodeObstacleRects(other, 2)[0];
+				for (let i = 0; i < pts.length - 1; i += 1) {
+					expect(
+						segmentIntersectsRect(pts[i], pts[i + 1], bodyRect),
+						`Compose pipe "${pipe.id}" (${pipe.from}->${pipe.to}) must not pass under "${other.node.id}"`,
+					).toBe(false);
+				}
 			}
 		}
 

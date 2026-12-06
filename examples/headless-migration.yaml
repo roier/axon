@@ -101,6 +101,7 @@ pipes:
     packetIntervalMs: 2200
     packetDurationMs: 1050
     packetCount: 1
+    packetJitter: 0.35
     color: "#C8281D"
   - id: dns-edge
     from: dns
@@ -146,6 +147,7 @@ pipes:
     packetIntervalMs: 2000
     packetDurationMs: 950
     packetCount: 2
+    packetJitter: 0.35
     color: "#FE5226"
 stages:
   - id: legacy

@@ -18,6 +18,7 @@ import {
 	rectsIntersect,
 	resolvePipeLabelPlacements,
 	resolveViewBox,
+	segmentIntersectsRect,
 	sortNodesIsometric,
 	type AxonNode,
 	type AxonNodeShape,
@@ -134,7 +135,7 @@ describe("isometric projection & geometry", () => {
 		});
 	});
 
-	it("anchors redirect pipes to exact side face centers and UDP/packet pipes to exact top-face centers with overhead arcs", () => {
+	it("anchors ALL overhead curved pipes (redirect & UDP/packet) to exact top-face centers with upward arches", () => {
 		for (const example of AXON_EXAMPLES) {
 			const prisms = new Map<string, PrismGeometry>();
 			for (const node of example.spec.nodes) {
@@ -154,43 +155,62 @@ describe("isometric projection & geometry", () => {
 				const from = prisms.get(pipe.from)!;
 				const to = prisms.get(pipe.to)!;
 				const route = computePipeRoute(pipe, from, to, allPrisms);
-				const isPacket =
-					pipe.transport === "udp" || pipe.transport === "packet";
 
-				if (isPacket) {
-					// Overhead UDP/packet pipes launch and land at exact top-face centers
-					expect(route.startSocket.side).toBe("top");
-					expect(route.endSocket.side).toBe("top");
-					expect(route.start).toEqual(getTopFaceCenter(from));
-					expect(route.end).toEqual(getTopFaceCenter(to));
-					expect(route.controlPoint).toBeDefined();
-					expect(route.controlPoint!.y).toBeLessThan(
-						Math.min(route.start.y, route.end.y) - 80,
-					);
-				} else {
-					const fromSockets = getVisiblePortSockets(from);
-					const toSockets = getVisiblePortSockets(to);
-
-					// Non-UDP redirect sockets must be exact side faces (never "rim" or diamond corners)
-					expect(["nw", "ne", "se", "sw"]).toContain(route.startSocket.side);
-					expect(["nw", "ne", "se", "sw"]).toContain(route.endSocket.side);
-					expect(route.start).toEqual(
-						fromSockets[route.startSocket.side as keyof typeof fromSockets],
-					);
-					expect(route.end).toEqual(
-						toSockets[route.endSocket.side as keyof typeof toSockets],
-					);
-
-					// Never snap to sharp East/West diamond corners (cx ± w, cy)
-					expect(Math.abs(route.start.x - from.center.x)).toBeLessThan(
-						from.w * 0.95,
-					);
-					expect(Math.abs(route.end.x - to.center.x)).toBeLessThan(
-						to.w * 0.95,
-					);
-				}
+				// Every overhead curve (redirect or UDP/packet) launches and lands at exact top-face centers
+				expect(route.startSocket.side).toBe("top");
+				expect(route.endSocket.side).toBe("top");
+				expect(route.start).toEqual(getTopFaceCenter(from));
+				expect(route.end).toEqual(getTopFaceCenter(to));
+				expect(route.controlPoint).toBeDefined();
+				expect(route.controlPoint!.y).toBeLessThan(
+					Math.min(route.start.y, route.end.y) - 80,
+				);
 				expect(Number.isFinite(route.endAngleDeg)).toBe(true);
 			}
+		}
+	});
+
+	it("routes orthogonal pipes cleanly around intermediate obstacle prisms without passing underneath unrelated nodes", () => {
+		const nginx = computePrismGeometry({
+			id: "nginx",
+			title: "Nginx",
+			palette: "vermilion",
+			x: 0,
+			y: 0,
+		});
+		const web = computePrismGeometry({
+			id: "web",
+			title: "Web",
+			palette: "cobalt",
+			x: 1.48,
+			y: 0,
+		});
+		const api = computePrismGeometry({
+			id: "api",
+			title: "API",
+			palette: "cobalt",
+			shape: "cluster",
+			count: 3,
+			x: 2.96,
+			y: 0,
+		});
+
+		const route = computePipeRoute(
+			{ id: "nginx-api", from: "nginx", to: "api", kind: "flow" },
+			nginx,
+			api,
+			[nginx, web, api],
+		);
+		expect(route.polyline).toBeDefined();
+		const pts = route.polyline!;
+		expect(pts.length).toBeGreaterThan(2);
+
+		const webBody = computeNodeObstacleRects(web, 2)[0];
+		for (let i = 0; i < pts.length - 1; i += 1) {
+			expect(
+				segmentIntersectsRect(pts[i], pts[i + 1], webBody),
+				"nginx-to-api orthogonal pipe must detour around Web prism body",
+			).toBe(false);
 		}
 	});
 

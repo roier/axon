@@ -104,6 +104,7 @@ pipes:
     packetIntervalMs: 2200
     packetDurationMs: 1050
     packetCount: 1
+    packetJitter: 0.35
     color: "#C8281D"
   - id: dns-edge
     from: dns
@@ -149,6 +150,7 @@ pipes:
     packetIntervalMs: 2000
     packetDurationMs: 950
     packetCount: 2
+    packetJitter: 0.35
     color: "#FE5226"
 stages:
   - id: legacy
@@ -399,6 +401,7 @@ pipes:
     packetIntervalMs: 2400
     packetDurationMs: 1000
     packetCount: 1
+    packetJitter: 0.3
     label: Coalesced
     color: "#146C3E"
   - id: cache-purge
@@ -409,6 +412,7 @@ pipes:
     packetIntervalMs: 2600
     packetDurationMs: 1200
     packetCount: 2
+    packetJitter: 0.4
     label: Purge Pulse
     color: "#146C3E"
 stages:
@@ -656,9 +660,11 @@ export const EVENT_CHECKOUT_JSON = `{
       "label": "Paid Event",
       "kind": "sync",
       "transport": "udp",
+      "packetShape": "cube",
       "packetIntervalMs": 2000,
       "packetDurationMs": 950,
       "packetCount": 2,
+      "packetJitter": 0.35,
       "color": "#146C3E"
     },
     {
@@ -668,9 +674,11 @@ export const EVENT_CHECKOUT_JSON = `{
       "label": "Retry / DLQ",
       "kind": "redirect",
       "transport": "udp",
+      "packetShape": "cube",
       "packetIntervalMs": 2600,
       "packetDurationMs": 1150,
       "packetCount": 1,
+      "packetJitter": 0.4,
       "color": "#6F2C8C"
     }
   ],

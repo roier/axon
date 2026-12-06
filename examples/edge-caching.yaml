@@ -131,6 +131,7 @@ pipes:
     packetIntervalMs: 2400
     packetDurationMs: 1000
     packetCount: 1
+    packetJitter: 0.3
     label: Coalesced
     color: "#146C3E"
   - id: cache-purge
@@ -141,6 +142,7 @@ pipes:
     packetIntervalMs: 2600
     packetDurationMs: 1200
     packetCount: 2
+    packetJitter: 0.4
     label: Purge Pulse
     color: "#146C3E"
 stages:

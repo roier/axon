@@ -428,7 +428,20 @@
         },
         "packetColor": {
           "$ref": "#/$defs/NonEmptyString",
-          "description": "Custom fill color for UDP/packet spheres (defaults to pipe color)."
+          "description": "Custom fill color for UDP/packet payloads (defaults to pipe color)."
+        },
+        "packetShape": {
+          "type": "string",
+          "enum": ["sphere", "cube"],
+          "default": "sphere",
+          "description": "Geometric silhouette for periodic UDP/packet payloads (sphere or isometric cube)."
+        },
+        "packetJitter": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0,
+          "description": "Organic randomness factor (0-1) applied to packet launch intervals, travel durations, and audio pitch."
         },
         "animated": {
           "type": "boolean",
@@ -555,9 +568,22 @@
         },
         "borderStyle": {
           "type": "string",
-          "enum": ["dashed", "solid", "dotted"],
+          "enum": ["dashed", "solid", "dotted", "fade"],
           "default": "dashed",
-          "description": "Floor plate perimeter border style."
+          "description": "Floor plate perimeter border style (dashed, solid, dotted, or soft feathered fade)."
+        },
+        "shape": {
+          "type": "string",
+          "enum": ["plate", "cloud"],
+          "default": "plate",
+          "description": "Floor zone contour silhouette (rounded isometric plate or scalloped isometric cloud)."
+        },
+        "cornerRadius": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 80,
+          "default": 22,
+          "description": "Corner rounding radius in SVG px for isometric plates."
         },
         "padding": {
           "type": "number",

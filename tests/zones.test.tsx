@@ -328,4 +328,73 @@ describe("declarative isometric zone plates (zones)", () => {
 		expect(coreHtml).toContain('class="axon-zones-layer"');
 		expect(coreHtml).toContain("Service Mesh · mTLS");
 	});
+
+	it("supports rounded plate corners by default, soft fade borders, and isometric cloud zone shapes", () => {
+		const spec = createAxonBuilder({ title: "Zone Shapes & Fade" })
+			.node({ id: "edge", title: "Edge", palette: "vermilion", x: 0, y: 0 })
+			.node({ id: "api", title: "API", palette: "cobalt", x: 1.5, y: 0 })
+			.node({ id: "db", title: "DB", palette: "emerald", shape: "cylinder", x: 3, y: 0 })
+			.zone({
+				id: "z-rounded",
+				label: "Rounded Plate",
+				nodes: ["api"],
+				palette: "cobalt",
+			})
+			.zone({
+				id: "z-fade",
+				label: "Faded Boundary",
+				nodes: ["db"],
+				palette: "emerald",
+				borderStyle: "fade",
+			})
+			.zone({
+				id: "z-cloud",
+				label: "Edge Cloud",
+				nodes: ["edge"],
+				palette: "vermilion",
+				shape: "cloud",
+				borderStyle: "dashed",
+			})
+			.stage({
+				id: "s1",
+				label: "01 Live",
+				headline: "All zone variants",
+				summary: "Verifies rounded plate, fade border, and cloud contour.",
+				activeNodes: ["edge", "api", "db"],
+				activePipes: [],
+			})
+			.build();
+
+		const prismMap = new Map(
+			spec.nodes.map((n) => [n.id, computePrismGeometry(n)]),
+		);
+		const plates = resolveZonePlates(spec.zones, prismMap, [...prismMap.values()]);
+		const rounded = plates.find((p) => p.zone.id === "z-rounded")!;
+		const faded = plates.find((p) => p.zone.id === "z-fade")!;
+		const cloud = plates.find((p) => p.zone.id === "z-cloud")!;
+
+		// Default plates have rounded quadratic corners
+		expect(rounded.shape).toBe("plate");
+		expect(rounded.cornerRadius).toBeGreaterThan(0);
+		expect(rounded.surfacePath).toContain("Q ");
+
+		// Faded boundary omits hard plinth lips
+		expect(faded.leftLipPath).toBe("");
+		expect(faded.rightLipPath).toBe("");
+
+		// Cloud shape generates organic scalloped cubic/quadratic puffs
+		expect(cloud.shape).toBe("cloud");
+		expect(cloud.surfacePath).toContain("C ");
+		expect(cloud.leftLipPath).toBe("");
+
+		const html = renderToStaticMarkup(<AxonMap spec={spec} />);
+		expect(html).toContain('data-zone-shape="cloud"');
+		expect(html).toContain('data-zone-border="fade"');
+		expect(html).toContain("_zone_fade");
+
+		const svg = renderStaticSvg(spec);
+		expect(svg).toContain('data-zone-shape="cloud"');
+		expect(svg).toContain('data-zone-border="fade"');
+		expect(svg).toContain("_zone_fade");
+	});
 });

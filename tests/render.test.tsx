@@ -151,7 +151,7 @@ describe("AxonMap React SSR rendering", () => {
 		expect(staticHtml).toContain('class="axon-udp-static-dot"');
 	});
 
-	it("renders foreground .axon-ports-layer AFTER .axon-nodes-layer with front-face origin sockets only and hidden rear-face entries", () => {
+	it("renders foreground .axon-ports-layer AFTER .axon-nodes-layer with origin & destination sockets on visible front walls and pipes emerging ABOVE port collars", () => {
 		const html = renderToStaticMarkup(
 			createElement(AxonMap, {
 				spec: HEADLESS_MIGRATION_YAML,
@@ -170,14 +170,24 @@ describe("AxonMap React SSR rendering", () => {
 		expect(packetsLayerIdx).toBeGreaterThan(portsLayerIdx);
 		expect(labelsLayerIdx).toBeGreaterThan(packetsLayerIdx);
 
-		// Visible front-face origin port dots exist, while incoming/rear destinations have zero dots & zero arrows
+		// Visible front-face origin AND destination port sockets exist (e.g. monolith-api enters cylinder sw face)
 		expect(html).toContain('data-port-role="origin"');
-		expect(html).not.toContain('data-port-role="destination"');
+		expect(html).toContain('data-port-role="destination"');
 		expect(html).not.toContain('class="axon-pipe-arrow"');
 
-		// A pipe exiting a rear face (nw) into a rear face (ne) should NOT emit a foreground origin dot
-		const rearOnlySpec = defineAxonSpec({
-			title: "Rear Face Pipe",
+		// Within .axon-ports-layer, colored pipe streams emerge ABOVE port collars in z-order
+		const portsSegment = html.slice(portsLayerIdx, packetsLayerIdx);
+		const firstSocketIdx = portsSegment.indexOf('class="axon-port-socket"');
+		const firstStreamAfterSocket = portsSegment.indexOf(
+			'class="axon-pipe-stream"',
+			firstSocketIdx,
+		);
+		expect(firstSocketIdx).toBeGreaterThan(-1);
+		expect(firstStreamAfterSocket).toBeGreaterThan(firstSocketIdx);
+
+		// A pipe exiting a rear face (nw) into a visible front face (se) emits destination socket only (no origin dot)
+		const rearToFrontSpec = defineAxonSpec({
+			title: "Rear To Front Pipe",
 			nodes: [
 				{ id: "a", title: "A", palette: "cobalt", x: 0, y: 0 },
 				{ id: "b", title: "B", palette: "emerald", x: 2, y: 0 },
@@ -197,10 +207,20 @@ describe("AxonMap React SSR rendering", () => {
 			],
 		});
 		const rearHtml = renderToStaticMarkup(
-			createElement(AxonMap, { spec: rearOnlySpec }),
+			createElement(AxonMap, { spec: rearToFrontSpec }),
 		);
 		expect(rearHtml).not.toContain('data-port-role="origin"');
+		expect(rearHtml).toContain('data-port-role="destination"');
 		expect(rearHtml).not.toContain('class="axon-pipe-arrow"');
+
+		// Event checkout stage 2 renders cube packets (packetShape: "cube")
+		const cubeHtml = renderToStaticMarkup(
+			createElement(AxonMap, {
+				spec: EVENT_CHECKOUT_JSON,
+				initialStage: "queued",
+			}),
+		);
+		expect(cubeHtml).toContain('data-packet-shape="cube"');
 	});
 
 	it("renders all 5 architectural shapes plus legacy hatch and destroyed ghost footprints via SSR", () => {
