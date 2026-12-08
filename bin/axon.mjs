@@ -3,6 +3,14 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+	ARCHITECTURE_STRATEGY_IDS,
+	architectureToYaml,
+	formatCostRange,
+	formatQuoteMarkdown,
+	planArchitecture,
+	quoteArchitecture,
+} from "../dist/architect.mjs";
+import {
 	fromDockerCompose,
 	fromDockerComposeToYaml,
 } from "../dist/compose.mjs";
@@ -10,7 +18,11 @@ import { renderStaticSvg } from "../dist/renderStaticSvg.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const VALID_THEMES = new Set(["light", "dark", "print"]);
-const VALID_FORMATS = new Set(["yaml", "json", "svg"]);
+const VALID_COMPOSE_FORMATS = new Set(["yaml", "json", "svg"]);
+const VALID_ARCHITECT_FORMATS = new Set(["markdown", "md", "yaml", "json", "svg"]);
+const VALID_STRATEGIES = new Set(ARCHITECTURE_STRATEGY_IDS);
+const VALID_SCALES = new Set(["hobby", "startup", "growth", "scale"]);
+const VALID_CURRENCIES = new Set(["USD", "MXN", "EUR"]);
 
 function readVersion() {
 	try {
@@ -25,11 +37,13 @@ function readVersion() {
 function printHelp() {
 	const version = readVersion();
 	process.stdout.write(
-		`@roier/axon v${version} — Declarative Isometric Architecture SVG & Compose CLI
+		`@roier/axon v${version} — Declarative Isometric Architecture, Compose & Quoter CLI
 
 Usage:
   axon render <spec.yaml|spec.json|-> [options]
   axon from-compose <docker-compose.yml|compose.yaml|-> [options]
+  axon architect "<app description>" [options]
+  axon quote "<app description>" [options]
 
 Render Options:
   -o, --out <file>             Write output to file (defaults to stdout)
@@ -45,16 +59,25 @@ From-Compose Options:
       --no-zones               Do not map Compose networks to isometric zones
       --no-stages              Emit only the full topology stage
 
+Architect / Quote Options (Vendor-Neutral Infrastructure & Cost Estimator):
+      --strategy <id>          edge-lean | modern-paas | self-hosted-vps | cloud-native
+      --scale <tier>           hobby | startup | growth | scale
+      --currency <code >       USD | MXN | EUR (default: USD)
+      --compare                Compare all 4 hosting strategies side-by-side
+  -f, --format <markdown|yaml|json|svg>
+                               Output format (default: inferred from --out, or markdown)
+      --no-zones               Do not emit isometric zones
+
 General Options:
   -h, --help                   Show this help message
   -v, --version                Print CLI version
 
 Examples:
   npx @roier/axon render examples/headless-migration.yaml --out diagram.svg
-  npx @roier/axon render architecture.yaml --stage headless-ssr --theme dark --width 1200 --out hero.svg
   npx @roier/axon from-compose docker-compose.yml --out architecture.axon.yaml
-  npx @roier/axon from-compose compose.yaml --theme dark --out architecture.svg
-  cat spec.json | npx @roier/axon render - --theme print > print.svg
+  npx @roier/axon architect "Landing page con blog y formulario" --compare
+  npx @roier/axon quote "SaaS multi-tenant con auth, Stripe y colas" --strategy self-hosted-vps --currency MXN
+  npx @roier/axon architect "E-commerce headless" --strategy edge-lean --out store.svg --theme dark
 `,
 	);
 }
@@ -70,6 +93,10 @@ function parseArgs(argv) {
 		width: undefined,
 		title: undefined,
 		subtitle: undefined,
+		strategy: undefined,
+		scale: undefined,
+		currency: undefined,
+		compare: false,
 		includeZones: true,
 		includeStages: true,
 		help: false,
@@ -105,13 +132,7 @@ function parseArgs(argv) {
 			continue;
 		}
 		if (arg === "-f" || arg === "--format" || arg.startsWith("--format=")) {
-			const val = takeValue("--format").trim().toLowerCase();
-			if (!VALID_FORMATS.has(val)) {
-				throw new Error(
-					`Invalid --format "${val}". Expected "yaml", "json", or "svg".`,
-				);
-			}
-			opts.format = val;
+			opts.format = takeValue("--format").trim().toLowerCase();
 			continue;
 		}
 		if (arg === "-s" || arg === "--stage" || arg.startsWith("--stage=")) {
@@ -147,6 +168,40 @@ function parseArgs(argv) {
 			opts.subtitle = takeValue("--subtitle");
 			continue;
 		}
+		if (arg === "--strategy" || arg.startsWith("--strategy=")) {
+			const val = takeValue("--strategy").trim().toLowerCase();
+			if (!VALID_STRATEGIES.has(val)) {
+				throw new Error(
+					`Invalid --strategy "${val}". Expected one of: ${ARCHITECTURE_STRATEGY_IDS.join(", ")}.`,
+				);
+			}
+			opts.strategy = val;
+			continue;
+		}
+		if (arg === "--scale" || arg.startsWith("--scale=")) {
+			const val = takeValue("--scale").trim().toLowerCase();
+			if (!VALID_SCALES.has(val)) {
+				throw new Error(
+					`Invalid --scale "${val}". Expected "hobby", "startup", "growth", or "scale".`,
+				);
+			}
+			opts.scale = val;
+			continue;
+		}
+		if (arg === "--currency" || arg.startsWith("--currency=")) {
+			const val = takeValue("--currency").trim().toUpperCase();
+			if (!VALID_CURRENCIES.has(val)) {
+				throw new Error(
+					`Invalid --currency "${val}". Expected "USD", "MXN", or "EUR".`,
+				);
+			}
+			opts.currency = val;
+			continue;
+		}
+		if (arg === "--compare") {
+			opts.compare = true;
+			continue;
+		}
 		if (arg === "--no-zones") {
 			opts.includeZones = false;
 			continue;
@@ -179,12 +234,25 @@ function parseArgs(argv) {
 		if (positional.length > 2) {
 			throw new Error(`Unexpected extra argument "${positional[2]}".`);
 		}
+		if (opts.format && !VALID_COMPOSE_FORMATS.has(opts.format)) {
+			throw new Error(
+				`Invalid --format "${opts.format}". Expected "yaml", "json", or "svg".`,
+			);
+		}
+	} else if (positional[0] === "architect" || positional[0] === "quote") {
+		opts.command = "architect";
+		opts.input = positional.length > 1 ? positional.slice(1).join(" ") : null;
+		if (opts.format && !VALID_ARCHITECT_FORMATS.has(opts.format)) {
+			throw new Error(
+				`Invalid --format "${opts.format}". Expected "markdown", "yaml", "json", or "svg".`,
+			);
+		}
 	} else {
 		opts.command = "render";
 		opts.input = positional[0];
 		if (positional.length > 1) {
 			throw new Error(
-				`Unknown command or extra argument "${positional[1]}". Use "axon render <spec.yaml>" or "axon from-compose <compose.yaml>".`,
+				`Unknown command or extra argument "${positional[1]}". Use "axon render", "axon from-compose", or "axon architect".`,
 			);
 		}
 	}
@@ -200,6 +268,41 @@ function inferComposeFormat(opts) {
 		if (ext === ".json") return "json";
 	}
 	return "yaml";
+}
+
+function inferArchitectFormat(opts) {
+	if (opts.format) return opts.format === "md" ? "markdown" : opts.format;
+	if (opts.out) {
+		const ext = extname(opts.out).toLowerCase();
+		if (ext === ".svg") return "svg";
+		if (ext === ".json") return "json";
+		if (ext === ".yaml" || ext === ".yml") return "yaml";
+	}
+	return "markdown";
+}
+
+function formatComparisonMarkdown(plan) {
+	const { requirements, quotes } = plan;
+	const rows = ARCHITECTURE_STRATEGY_IDS.map((id) => {
+		const q = quotes[id];
+		const host =
+			q.selections.find((s) => s.slot === "frontend" || s.slot === "compute")
+				?.selected.name ?? "Static";
+		const db =
+			q.selections.find((s) => s.slot === "database")?.selected.name ?? "None";
+		return `| **${q.strategy.name}** | ${host} | ${db} | ${formatCostRange(q.summary.monthlyInfra, q.summary.currency, "/mo")} | ${q.summary.estimatedDevDays[0]}–${q.summary.estimatedDevDays[1]}d (${formatCostRange(q.summary.estimatedDevCost, q.summary.currency)}) | ${q.strategy.tradeoff} |`;
+	});
+
+	return [
+		`# ${requirements.title} — Vendor-Neutral Strategy Comparison`,
+		"",
+		`> **Frameworks**: ${requirements.recommendedFrameworks.join(", ")} · **Scale**: ${requirements.trafficTier}`,
+		"",
+		"| Strategy | Primary Hosting | Database | Est. Infra / mo | Build Estimate | Key Trade-off |",
+		"| :--- | :--- | :--- | ---: | ---: | :--- |",
+		...rows,
+		"",
+	].join("\n");
 }
 
 function writeOutput(outPathArg, content, actionVerb) {
@@ -231,8 +334,77 @@ function main() {
 			const usage =
 				opts.command === "from-compose"
 					? "Missing input file. Usage: axon from-compose <docker-compose.yml|compose.yaml> [--out diagram.yaml|diagram.svg]"
-					: "Missing input spec file. Usage: axon render <spec.yaml|spec.json> [--out diagram.svg]";
+					: opts.command === "architect"
+						? 'Missing application description. Usage: axon architect "<description>" [--strategy edge-lean|modern-paas|self-hosted-vps|cloud-native] [--compare]'
+						: "Missing input spec file. Usage: axon render <spec.yaml|spec.json> [--out diagram.svg]";
 			throw new Error(usage);
+		}
+
+		if (opts.command === "architect") {
+			const description =
+				opts.input === "-" ? readFileSync(0, "utf8").trim() : opts.input;
+			const format = inferArchitectFormat(opts);
+			const architectOpts = {
+				title: opts.title,
+				strategy: opts.strategy,
+				trafficTier: opts.scale,
+				currency: opts.currency,
+				theme: opts.theme,
+				includeZones: opts.includeZones,
+			};
+
+			if (opts.compare) {
+				const plan = planArchitecture(description, architectOpts);
+				if (format === "svg") {
+					const svg = renderStaticSvg(plan.comparisonSpec, {
+						stage: opts.stage ?? opts.strategy ?? 0,
+						theme: opts.theme,
+						width: opts.width,
+					});
+					writeOutput(opts.out, `${svg}\n`, "Rendered");
+				} else if (format === "json") {
+					writeOutput(
+						opts.out,
+						`${JSON.stringify(plan, null, 2)}\n`,
+						"Generated",
+					);
+				} else if (format === "yaml") {
+					const activeQuote = plan.quotes[plan.activeStrategy];
+					writeOutput(
+						opts.out,
+						architectureToYaml(activeQuote),
+						"Generated",
+					);
+				} else {
+					writeOutput(
+						opts.out,
+						formatComparisonMarkdown(plan),
+						"Generated",
+					);
+				}
+				return;
+			}
+
+			const quote = quoteArchitecture(description, architectOpts);
+			if (format === "svg") {
+				const svg = renderStaticSvg(quote.spec, {
+					stage: opts.stage ?? quote.spec.stages.length - 1,
+					theme: opts.theme,
+					width: opts.width,
+				});
+				writeOutput(opts.out, `${svg}\n`, "Rendered");
+			} else if (format === "json") {
+				writeOutput(
+					opts.out,
+					`${JSON.stringify(quote, null, 2)}\n`,
+					"Generated",
+				);
+			} else if (format === "yaml") {
+				writeOutput(opts.out, architectureToYaml(quote), "Generated");
+			} else {
+				writeOutput(opts.out, formatQuoteMarkdown(quote), "Generated");
+			}
+			return;
 		}
 
 		const source =

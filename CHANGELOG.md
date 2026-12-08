@@ -4,6 +4,15 @@ All notable changes to **@roier/axon** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.0] — 2026-12-08
+
+### Added
+- **Vendor-Neutral Infrastructure Architect & Cost Estimator (`@roier/axon/architect`, `<AxonArchitect />`, & CLI `axon architect` / `axon quote`)**:
+  - Added strict TypeScript, zero-dependency, vendor-neutral architecture planning and quoting engine (`src/architect.ts` -> `dist/architect.{mjs,d.ts}`) supporting bilingual natural-language app descriptions (Spanish & English) across 8 archetypes (`landing`, `content-site`, `ecommerce`, `saas`, `api-backend`, `realtime-platform`, `ai-app`, `marketplace`), 14 architectural layers, and 35+ real-world provider options spanning **Edge-First & Lean** (Cloudflare Pages/Workers/D1/R2/Turso), **Modern PaaS** (Vercel, Netlify, Fly.io, Render/Railway, Neon, Supabase, Upstash, Clerk, Resend), **VPS Sovereign / Flat-Rate** (Hetzner + Coolify/Docker, self-hosted Postgres/Valkey/MinIO/BullMQ/Better Auth), and **Hyperscalers** (GCP Cloud Run/Cloud SQL, AWS ECS/RDS/CloudFront).
+  - Generates collision-free multi-stage `AxonSpec` diagrams (`quoteArchitecture()`, `planArchitecture()`), 4-strategy side-by-side comparison diagrams, multi-currency quotes (`USD`, `MXN`, `EUR`), framework recommendations, honest trade-offs, and YAML / Markdown exports (`architectureToYaml()`, `formatQuoteMarkdown()`).
+  - Added interactive `<AxonArchitect />` React component (`src/AxonArchitect.tsx` + scoped `.axon-architect*` styles in `src/axon.css`) supporting `locale="en" | "es"`, live natural-language description input, 4 strategy tabs with live monthly cost ranges, per-layer provider & framework swapping, comparison view toggle, and 1-click Copy YAML / Copy Markdown Quote — verified with `impeccable detect` (0 anti-patterns).
+  - Extended `bin/axon.mjs` CLI with `axon architect "<description>"` and alias `axon quote "<description>"` supporting `--strategy`, `--scale`, `--currency`, `--compare`, `--format markdown|yaml|json|svg`, `--theme`, `--width`, and `--out`.
+
 ## [1.7.0] — 2026-12-06
 
 ### Added & Improved

@@ -12,6 +12,7 @@ Planned milestones and incremental improvements for **[@roier/axon](https://gith
 - [x] **CLI static SVG exporter (`npx @roier/axon render spec.yaml --out diagram.svg`)** — Add `bin/axon.mjs` to compile any YAML/JSON spec (and optional `--stage <id>`) into a standalone, self-styled SVG file for READMEs, RFCs, and slide decks.
 - [x] **Bundle tree-shaking split (optional YAML parser entry)** — Export a JSON-only entry point (`@roier/axon/core`) so applications passing pre-parsed `AxonSpec` objects avoid bundling the `yaml` parser.
 - [x] **Docker Compose architecture extractor (`npx @roier/axon from-compose` & `fromDockerCompose()`)** — Parse `docker-compose.yml` / `compose.yaml` (`services`, `depends_on`, `networks`, `ports`, `volumes`, `image`, `deploy.replicas`) to infer isometric node shapes (`cylinder` for DBs, `stack` for queues/brokers, `cluster` for replicas, `shard` for storage), auto-layout collision-free coordinates, map `networks` to `zones`, and emit a ready-to-edit `AxonSpec` YAML or standalone SVG.
+- [x] **Vendor-neutral Infrastructure Architect & Cost Estimator (`@roier/axon/architect`, `<AxonArchitect />`, & `npx @roier/axon architect`)** — Describe any app in plain Spanish or English and automatically generate unbiased hosting & framework architectures across 4 real strategies (Edge-Lean, Modern PaaS, VPS Sovereign, Hyperscaler), with per-layer provider swapping, multi-currency infra + dev estimates, collision-free `AxonSpec` generation, and YAML/Markdown/SVG CLI exports.
 
 ## Accessibility, Themes & Interaction
 

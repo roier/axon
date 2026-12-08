@@ -41,6 +41,7 @@ Write clean architecture diagrams in YAML or JSON, step through migrations and f
 - **Pan, Zoom, Keyboard Navigation & ARIA Live Announcements** — Smooth zoom toolbar (`-` / `100%` / `+`), drag-to-pan, `Cmd/Ctrl + Scroll`, double-click zoom, `ArrowLeft` / `ArrowRight` stage stepping when focused, keyboard-focusable isometric nodes (`Tab` + `Enter` / `Space` to pin/unpin inspection with visible `:focus-visible` outlines), `Escape` to reset, and a visually-hidden `aria-live="polite"` region announcing stage changes and node metrics.
 - **CLI Static SVG Exporter (`npx @roier/axon render`)** — Compile any YAML or JSON spec into a standalone, self-styled `<svg>` file for READMEs, RFCs, and slide decks (`--stage`, `--theme`, `--width`, `--out`).
 - **Docker Compose Extractor (`npx @roier/axon from-compose`)** — Convert any `docker-compose.yml` / `compose.yaml` into a collision-free isometric `AxonSpec` YAML or standalone SVG with inferred shapes (`cylinder`, `stack`, `cluster`, `shard`), network `zones`, and multi-stage storytelling.
+- **Vendor-Neutral Infrastructure Architect & Quoter (`<AxonArchitect />`, `@roier/axon/architect`, & `npx @roier/axon architect`)** — Describe any app in plain English or Spanish (landing page, headless e-commerce, complex SaaS, AI app) and let Axon design the isometric architecture with **zero AWS/GCP bias** — comparing Edge-Lean (Cloudflare/Turso), Modern PaaS (Vercel/Fly/Neon/Supabase), VPS Sovereign (Hetzner/Coolify/Docker), and Hyperscaler (GCP/AWS) options side-by-side with live per-layer provider & framework swapping and monthly/dev cost quotes.
 - **JSON Schema for VS Code Autocomplete (`axon.schema.json`)** — Draft 2020-12 JSON Schema exported via `@roier/axon/schema` for instant YAML/JSON IntelliSense via `yaml-language-server`.
 - **Tree-Shaken Core Entry (`@roier/axon/core`)** — Import `AxonMap`, `createAxonBuilder`, `defineAxonSpec`, themes, animations, palettes, and geometry **without bundling the `yaml` parser** (saving 240+ KiB raw).
 - **Optional Tactile Audio Hook** — Emits semantic sound events (`hover-tick`, `stage-drop`, `switch`, `zoom-in`, `zoom-out`) that plug directly into Web Audio engines like **Tono**.
@@ -459,7 +460,74 @@ const axonYaml = fromDockerComposeToYaml(composeYamlString);
 
 ---
 
-### 10. Tree-Shaken Core Bundle (`@roier/axon/core`)
+### 10. Vendor-Neutral Infrastructure Architect & Cost Estimator (`<AxonArchitect />` & `npx @roier/axon architect`)
+
+Describe any application in plain English or Spanish and let Axon generate the full isometric infrastructure, recommended frameworks, and itemized monthly + development cost quote across **4 unbiased hosting strategies** (never defaulting blindly to AWS or GCP):
+
+1. **Edge-First & Lean** — Cloudflare Pages/Workers, D1/Turso, R2, Better Auth, Faro (`$0–$20/mo` for lean launches).
+2. **Modern PaaS / Fast Ship** — Vercel, Fly.io, Neon/Supabase, Upstash, Clerk, Resend.
+3. **VPS Sovereign / Flat-Rate** — Hetzner + Coolify/Docker, self-hosted Postgres/Valkey/MinIO/BullMQ, predictable flat bills.
+4. **Hyperscaler (GCP / AWS)** — Cloud Run, Cloud SQL / RDS, CloudFront, enterprise IAM/VPC when compliance requires it.
+
+#### Interactive React Component
+
+```tsx
+import { AxonArchitect } from "@roier/axon";
+import "@roier/axon/axon.css";
+
+export function StackQuoter() {
+  return (
+    <AxonArchitect
+      locale="es"
+      initialCurrency="USD"
+      initialDescription="Plataforma SaaS multi-tenant con autenticación, Stripe, Postgres, caché Redis y colas"
+      onQuoteChange={(quote) => {
+        console.log(quote.strategy.name, quote.summary.monthlyInfra);
+      }}
+    />
+  );
+}
+```
+
+#### Programmatic Engine (`@roier/axon/architect` — Zero React, Zero YAML)
+
+```ts
+import { planArchitecture, quoteArchitecture, formatQuoteMarkdown } from "@roier/axon/architect";
+
+// Compare all 4 strategies side-by-side
+const plan = planArchitecture("Landing page editorial con blog y formulario de contacto", {
+  currency: "MXN",
+});
+
+// Mix and match providers freely across ecosystems
+const customQuote = quoteArchitecture(plan.requirements, {
+  strategy: "self-hosted-vps",
+  overrides: {
+    frontend: "cloudflare-pages",
+    database: "neon-postgres",
+  },
+});
+
+console.log(formatQuoteMarkdown(customQuote));
+```
+
+#### CLI (`axon architect` / `axon quote`)
+
+```bash
+# Compare all 4 unbiased hosting strategies as a Markdown table
+npx @roier/axon architect "Landing page con blog y formulario" --compare
+
+# Quote a complex SaaS on VPS Sovereign in MXN and export Axon YAML or SVG
+npx @roier/axon quote "SaaS multi-tenant con auth, Stripe, Postgres y colas" \
+  --strategy self-hosted-vps --currency MXN --out saas-quote.md
+
+npx @roier/axon architect "E-commerce headless con buscador" \
+  --strategy edge-lean --theme dark --out architecture.svg
+```
+
+---
+
+### 11. Tree-Shaken Core Bundle (`@roier/axon/core`)
 
 If your React application authors diagrams in TypeScript (`createAxonBuilder` / `defineAxonSpec`) or passes pre-parsed JSON `AxonSpec` objects, import from **`@roier/axon/core`** to omit the bundled `yaml` parser and built-in YAML examples completely (saving **240+ KiB raw**):
 

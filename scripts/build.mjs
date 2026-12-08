@@ -74,7 +74,19 @@ await Promise.all([
 		minify: false,
 	}),
 
-	// 5. Emit TypeScript declarations directly via native tsgo (no npx wrapper)
+	// 5. Bundle standalone vendor-neutral Infrastructure Architect & Quoter (ZERO React, ZERO yaml)
+	build({
+		entryPoints: [resolve(rootDir, "src/architect.ts")],
+		outfile: resolve(distDir, "architect.mjs"),
+		bundle: true,
+		format: "esm",
+		platform: "neutral",
+		target: "es2022",
+		sourcemap: true,
+		minify: false,
+	}),
+
+	// 6. Emit TypeScript declarations directly via native tsgo (no npx wrapper)
 	execFileAsync(
 		tsgoBin,
 		["--emitDeclarationOnly", "--declaration", "--declarationDir", distDir],
@@ -93,7 +105,10 @@ const svgSize = (
 const composeSize = (
 	statSync(resolve(distDir, "compose.mjs")).size / 1024
 ).toFixed(1);
+const architectSize = (
+	statSync(resolve(distDir, "architect.mjs")).size / 1024
+).toFixed(1);
 const cssSize = (statSync(resolve(distDir, "axon.css")).size / 1024).toFixed(1);
 console.log(
-	`Built @roier/axon -> dist/index.mjs (${jsSize} KiB), dist/core.mjs (${coreSize} KiB), dist/renderStaticSvg.mjs (${svgSize} KiB), dist/compose.mjs (${composeSize} KiB), dist/axon.css (${cssSize} KiB)`,
+	`Built @roier/axon -> dist/index.mjs (${jsSize} KiB), dist/core.mjs (${coreSize} KiB), dist/renderStaticSvg.mjs (${svgSize} KiB), dist/compose.mjs (${composeSize} KiB), dist/architect.mjs (${architectSize} KiB), dist/axon.css (${cssSize} KiB)`,
 );
