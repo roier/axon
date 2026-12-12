@@ -332,6 +332,17 @@ export type AxonNodeStatus =
 	| "destroyed"
 	| "hidden";
 
+export type AxonStageUrlMode = "query" | "hash";
+
+export interface AxonStageUrlOptions {
+	/** Where to store the active stage ID ("query" -> ?stage=id, "hash" -> #stage=id). Default: "query" */
+	mode?: AxonStageUrlMode;
+	/** Parameter key used in query/hash (default: "stage"; pass "" with mode: "hash" for bare #stageId) */
+	param?: string;
+	/** Browser history method used when syncing URL changes (default: "replace") */
+	historyMode?: "replace" | "push";
+}
+
 export interface AxonMapProps {
 	/** Parsed AxonSpec object or raw YAML / JSON specification string */
 	spec: AxonSpec | string;
@@ -357,4 +368,16 @@ export interface AxonMapProps {
 	showNarrative?: boolean;
 	/** Allow hover spotlight, click-to-focus, zoom, and pan (default: true) */
 	interactive?: boolean;
+	/** Automatic walkthrough interval in milliseconds (pausable presentation mode). Disabled when undefined or <= 0 */
+	autoPlayMs?: number;
+	/** Loop walkthrough back to the first stage after reaching the end (default: true) */
+	autoPlayLoop?: boolean;
+	/** Controlled pause state for walkthrough mode */
+	autoPlayPaused?: boolean;
+	/** Initial pause state for uncontrolled walkthrough mode (overridden to paused when prefers-reduced-motion: reduce is active) */
+	defaultAutoPlayPaused?: boolean;
+	/** Called whenever walkthrough play/pause state changes */
+	onAutoPlayChange?: (paused: boolean) => void;
+	/** Optional URL query/hash stage synchronization (`true` syncs `?stage=<id>` via history.replaceState) */
+	syncUrl?: boolean | AxonStageUrlOptions;
 }

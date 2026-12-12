@@ -78,6 +78,16 @@ export {
 	resolvePalette,
 } from "./palettes.js";
 export {
+	readStageFromUrl,
+	resolveStageUrlOptions,
+	useAxonStage,
+	writeStageToUrl,
+	type ReadStageFromUrlOptions,
+	type UseAxonStageOptions,
+	type UseAxonStageResult,
+	type WriteStageToUrlOptions,
+} from "./stageSync.js";
+export {
 	AXON_THEMES,
 	BUILT_IN_THEME_NAMES,
 	THEME_TOKEN_KEYS,
@@ -107,6 +117,8 @@ export type {
 	AxonSpec,
 	AxonStage,
 	AxonStageMetric,
+	AxonStageUrlMode,
+	AxonStageUrlOptions,
 	AxonTheme,
 	AxonThemeTokens,
 	AxonViewBox,

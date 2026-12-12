@@ -145,6 +145,16 @@ export {
 	renderStaticSvg,
 	type RenderStaticSvgOptions,
 } from "./renderStaticSvg.js";
+export {
+	readStageFromUrl,
+	resolveStageUrlOptions,
+	useAxonStage,
+	writeStageToUrl,
+	type ReadStageFromUrlOptions,
+	type UseAxonStageOptions,
+	type UseAxonStageResult,
+	type WriteStageToUrlOptions,
+} from "./stageSync.js";
 export { parseAxonJsonSpec, validateAxonSpec } from "./validate.js";
 export {
 	AXON_THEMES,
@@ -175,6 +185,8 @@ export type {
 	AxonSpec,
 	AxonStage,
 	AxonStageMetric,
+	AxonStageUrlMode,
+	AxonStageUrlOptions,
 	AxonTheme,
 	AxonThemeTokens,
 	AxonViewBox,

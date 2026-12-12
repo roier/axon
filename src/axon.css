@@ -298,8 +298,35 @@
 }
 
 .axon-nav-btn:disabled {
-	opacity: 0.38;
+	color: var(--axon-muted);
 	cursor: not-allowed;
+}
+
+.axon-nav-divider {
+	width: 1px;
+	height: 14px;
+	background-color: var(--axon-border);
+	margin: 0 2px;
+	flex-shrink: 0;
+}
+
+.axon-play-btn {
+	min-width: 72px;
+}
+
+.axon-play-btn[data-playing="true"] {
+	background-color: var(--axon-ink);
+	color: var(--axon-accent-contrast);
+}
+
+.axon-play-btn[data-playing="true"] svg {
+	color: var(--axon-accent);
+}
+
+.axon-play-btn[data-playing="true"]:hover:not(:disabled) {
+	background-color: var(--axon-ink);
+	color: var(--axon-accent-contrast);
+	opacity: 0.9;
 }
 
 /* Canvas Shell & Header */

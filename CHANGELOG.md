@@ -4,6 +4,15 @@ All notable changes to **@roier/axon** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.0] — 2026-12-12
+
+### Added
+- **Controlled Stage Prop, URL Query/Hash Sync & Pausable Walkthrough Mode (`src/stageSync.ts`, `<AxonMap />`)**:
+  - Added strict TypeScript URL synchronization helpers (`readStageFromUrl()`, `writeStageToUrl()`, `resolveStageUrlOptions()`) and React state hook (`useAxonStage()`) exported from both `@roier/axon` and `@roier/axon/core` supporting `?stage=<id>` query parameters, `#stage=<id>` hash parameters, bare `#<id>` hashes, `replaceState`/`pushState` history modes, and SSR safety.
+  - Added `syncUrl?: boolean | AxonStageUrlOptions` on `<AxonMap />` for automatic mount hydration, stage URL updates, and browser Back/Forward (`popstate` / `hashchange`) synchronization.
+  - Added pausable presentation walkthrough props on `<AxonMap />` (`autoPlayMs`, `autoPlayLoop`, `autoPlayPaused`, `defaultAutoPlayPaused`, `onAutoPlayChange`) with an accessible stationary-hitbox Play/Pause button inside `.axon-nav-group`, automatic pause during canvas hover or node pinning, and automatic suppression under `prefers-reduced-motion: reduce`.
+  - Ensured external controlled `stage` prop updates cleanly reset zoom, pan, and stale node inspection state across transitions.
+
 ## [1.8.0] — 2026-12-08
 
 ### Added

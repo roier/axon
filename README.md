@@ -39,6 +39,7 @@ Write clean architecture diagrams in YAML or JSON, step through migrations and f
 - **Zero-Overlap Routing & Collision-Free Labels** — Curved redirect arcs and UDP data spheres route strictly from face center to face center (never sharp diamond corners) and a bounding-box collision pass keeps every pipe label clear of all prisms, badges, subtitles, and sibling labels.
 - **Non-Obstructing Docked Inspector & Stationary Hitboxes** — Hovering or clicking any node spotlights connected edges and updates a dedicated zero-CLS docked inspector bar below the canvas — never covering a single pixel of the SVG diagram.
 - **Pan, Zoom, Keyboard Navigation & ARIA Live Announcements** — Smooth zoom toolbar (`-` / `100%` / `+`), drag-to-pan, `Cmd/Ctrl + Scroll`, double-click zoom, `ArrowLeft` / `ArrowRight` stage stepping when focused, keyboard-focusable isometric nodes (`Tab` + `Enter` / `Space` to pin/unpin inspection with visible `:focus-visible` outlines), `Escape` to reset, and a visually-hidden `aria-live="polite"` region announcing stage changes and node metrics.
+- **Controlled Stage, URL Sync & Pausable Walkthrough (`autoPlayMs`, `syncUrl`, `useAxonStage`)** — Drive `<AxonMap stage={...} />` from external state, sync the active stage to `?stage=<id>` or `#stage=<id>` with Back/Forward support, or run an accessible `autoPlayMs` presentation loop with Play/Pause controls that pauses on hover/pin and respects `prefers-reduced-motion`.
 - **CLI Static SVG Exporter (`npx @roier/axon render`)** — Compile any YAML or JSON spec into a standalone, self-styled `<svg>` file for READMEs, RFCs, and slide decks (`--stage`, `--theme`, `--width`, `--out`).
 - **Docker Compose Extractor (`npx @roier/axon from-compose`)** — Convert any `docker-compose.yml` / `compose.yaml` into a collision-free isometric `AxonSpec` YAML or standalone SVG with inferred shapes (`cylinder`, `stack`, `cluster`, `shard`), network `zones`, and multi-stage storytelling.
 - **Vendor-Neutral Infrastructure Architect & Quoter (`<AxonArchitect />`, `@roier/axon/architect`, & `npx @roier/axon architect`)** — Describe any app in plain English or Spanish (landing page, headless e-commerce, complex SaaS, AI app) and let Axon design the isometric architecture with **zero AWS/GCP bias** — comparing Edge-Lean (Cloudflare/Turso), Modern PaaS (Vercel/Fly/Neon/Supabase), VPS Sovereign (Hetzner/Coolify/Docker), and Hyperscaler (GCP/AWS) options side-by-side with live per-layer provider & framework swapping and monthly/dev cost quotes.
@@ -590,7 +591,50 @@ Or bind it locally in **JSON** specs:
 
 ---
 
-### 13. Optional `Tono` Sound Integration
+### 13. Controlled Stage, URL Sync & Pausable Walkthrough Mode
+
+Drive `<AxonMap />` from external React state, synchronize active stages with URL query/hash parameters (with browser Back/Forward support), or enable an accessible `autoPlayMs` presentation loop:
+
+```tsx
+import { AxonMap, headlessMigrationSpec, useAxonStage } from "@roier/axon/core";
+import "@roier/axon/axon.css";
+
+export function PresentationDiagram() {
+  const walkthrough = useAxonStage(headlessMigrationSpec, {
+    initialStage: "legacy",
+    autoPlayMs: 4500,
+    syncUrl: { mode: "query", param: "stage", historyMode: "replace" },
+  });
+
+  return (
+    <AxonMap
+      spec={headlessMigrationSpec}
+      stage={walkthrough.stageId}
+      onStageChange={(id) => walkthrough.setStage(id)}
+      autoPlayMs={4500}
+      autoPlayPaused={walkthrough.paused}
+      onAutoPlayChange={walkthrough.setPaused}
+    />
+  );
+}
+```
+
+Or enable built-in uncontrolled walkthrough & URL sync directly on `<AxonMap />`:
+
+```tsx
+<AxonMap
+  spec={headlessMigrationSpec}
+  autoPlayMs={4000}
+  syncUrl={{ mode: "hash", param: "stage" }}
+/>
+```
+
+- Automatically pauses while hovering the canvas or inspecting a pinned node, and starts paused under `prefers-reduced-motion: reduce`.
+- Pure SSR-safe helpers `readStageFromUrl()` and `writeStageToUrl()` are also exported from `@roier/axon` and `@roier/axon/core`.
+
+---
+
+### 14. Optional `Tono` Sound Integration
 
 Connect Axon's `onSoundEvent` callback to **[Tono](https://github.com/roier/tono)** (or any Web Audio engine) for crisp tactile audio feedback:
 

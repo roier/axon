@@ -49,6 +49,12 @@ import {
 	resolveZoneColors,
 } from "./renderPrimitives.js";
 import { resolveTheme } from "./themes.js";
+import {
+	readStageFromUrl,
+	resolveStageUrlOptions,
+	usePrefersReducedMotion,
+	writeStageToUrl,
+} from "./stageSync.js";
 import type {
 	AxonAnimationConfig,
 	AxonDestroyEffect,
@@ -62,6 +68,7 @@ import type {
 	AxonSoundEventDetail,
 	AxonSpec,
 	AxonStage,
+	AxonStageUrlOptions,
 	AxonTheme,
 	RisographPalette,
 } from "./types.js";
@@ -133,6 +140,41 @@ function ChevronRightIcon() {
 				strokeLinecap="round"
 				strokeLinejoin="round"
 			/>
+		</svg>
+	);
+}
+
+function PlayIcon() {
+	return (
+		<svg
+			width="12"
+			height="12"
+			viewBox="0 0 16 16"
+			fill="none"
+			aria-hidden="true"
+		>
+			<polygon
+				points="4.5 3 13 8 4.5 13"
+				fill="currentColor"
+				stroke="currentColor"
+				strokeWidth="1.2"
+				strokeLinejoin="round"
+			/>
+		</svg>
+	);
+}
+
+function PauseIcon() {
+	return (
+		<svg
+			width="12"
+			height="12"
+			viewBox="0 0 16 16"
+			fill="none"
+			aria-hidden="true"
+		>
+			<rect x="4" y="3.2" width="2.8" height="9.6" rx="0.8" fill="currentColor" />
+			<rect x="9.2" y="3.2" width="2.8" height="9.6" rx="0.8" fill="currentColor" />
 		</svg>
 	);
 }
@@ -1510,6 +1552,12 @@ function AxonMapCanvas({
 	showControls,
 	showNarrative,
 	interactive,
+	autoPlayMs,
+	autoPlayLoop,
+	autoPlayPaused,
+	defaultAutoPlayPaused,
+	onAutoPlayChange,
+	syncUrl,
 }: {
 	spec: AxonSpec;
 	initialStage?: string | number;
@@ -1523,6 +1571,12 @@ function AxonMapCanvas({
 	showControls: boolean;
 	showNarrative: boolean;
 	interactive: boolean;
+	autoPlayMs?: number;
+	autoPlayLoop: boolean;
+	autoPlayPaused?: boolean;
+	defaultAutoPlayPaused: boolean;
+	onAutoPlayChange?: (paused: boolean) => void;
+	syncUrl?: boolean | AxonStageUrlOptions;
 }) {
 	const rawId = useId();
 	const svgPrefix = useMemo(
@@ -1749,6 +1803,30 @@ function AxonMapCanvas({
 	const [zoom, setZoom] = useState<number>(1);
 	const [pan, setPan] = useState<IsoPoint>({ x: 0, y: 0 });
 	const [isDragging, setIsDragging] = useState<boolean>(false);
+	const [isViewportHovered, setIsViewportHovered] = useState<boolean>(false);
+
+	const prefersReducedMotion = usePrefersReducedMotion();
+	const [internalAutoPlayPaused, setInternalAutoPlayPaused] = useState<boolean>(
+		defaultAutoPlayPaused,
+	);
+	const [motionOverride, setMotionOverride] = useState<boolean>(false);
+
+	useEffect(() => {
+		if (prefersReducedMotion) {
+			setMotionOverride(false);
+		}
+	}, [prefersReducedMotion]);
+
+	const hasWalkthrough =
+		typeof autoPlayMs === "number" &&
+		Number.isFinite(autoPlayMs) &&
+		autoPlayMs > 0 &&
+		spec.stages.length > 1;
+
+	const isWalkthroughPaused =
+		autoPlayPaused !== undefined
+			? autoPlayPaused
+			: internalAutoPlayPaused || (prefersReducedMotion && !motionOverride);
 
 	const viewportRef = useRef<HTMLDivElement | null>(null);
 	const dockInnerRef = useRef<HTMLDivElement | null>(null);
@@ -1954,6 +2032,161 @@ function AxonMapCanvas({
 			stageIndex,
 		],
 	);
+
+	// Reset inspection/zoom when controlled `stage` or `spec` changes externally
+	const prevStageIdRef = useRef<string>(currentStage.id);
+	const prevSpecRef = useRef<AxonSpec>(spec);
+	useEffect(() => {
+		if (
+			prevStageIdRef.current !== currentStage.id ||
+			prevSpecRef.current !== spec
+		) {
+			prevStageIdRef.current = currentStage.id;
+			prevSpecRef.current = spec;
+			setHoveredNodeId(null);
+			setZoom(1);
+			setPan({ x: 0, y: 0 });
+			setSelectedNodeId((prev) => {
+				if (prev !== null) {
+					onNodeSelect?.(null);
+				}
+				return null;
+			});
+		}
+	}, [currentStage.id, onNodeSelect, spec]);
+
+	// Optional URL query/hash synchronization
+	const syncUrlMode = typeof syncUrl === "object" ? syncUrl.mode : undefined;
+	const syncUrlParam = typeof syncUrl === "object" ? syncUrl.param : undefined;
+	const syncUrlHistory =
+		typeof syncUrl === "object" ? syncUrl.historyMode : undefined;
+	const syncUrlEnabled = Boolean(syncUrl);
+	const urlSyncOptions = useMemo(
+		() =>
+			syncUrlEnabled
+				? resolveStageUrlOptions({
+						mode: syncUrlMode,
+						param: syncUrlParam,
+						historyMode: syncUrlHistory,
+					})
+				: null,
+		[syncUrlEnabled, syncUrlHistory, syncUrlMode, syncUrlParam],
+	);
+	const skipNextUrlWriteRef = useRef<boolean>(false);
+	const hasUrlWriteMountedRef = useRef<boolean>(false);
+	const stageIndexRef = useRef<number>(stageIndex);
+	stageIndexRef.current = stageIndex;
+
+	useEffect(() => {
+		if (!urlSyncOptions || controlledStage !== undefined || spec.stages.length === 0) {
+			return undefined;
+		}
+
+		const applyStageFromLocation = (emitInitialChange: boolean) => {
+			const urlStage = readStageFromUrl({
+				...urlSyncOptions,
+				stages: spec.stages,
+			});
+			const targetIndex =
+				urlStage !== null
+					? resolveStageIndex(spec.stages, urlStage)
+					: emitInitialChange
+						? null
+						: resolveStageIndex(spec.stages, initialStage);
+			if (targetIndex === null || targetIndex === stageIndexRef.current) {
+				return;
+			}
+			skipNextUrlWriteRef.current = true;
+			setInternalStageIndex(targetIndex);
+			const targetStage = spec.stages[targetIndex];
+			if (targetStage) {
+				onStageChange?.(targetStage.id, targetIndex);
+			}
+		};
+
+		applyStageFromLocation(true);
+
+		const handlePopOrHash = () => {
+			applyStageFromLocation(false);
+		};
+		window.addEventListener("popstate", handlePopOrHash);
+		window.addEventListener("hashchange", handlePopOrHash);
+		return () => {
+			window.removeEventListener("popstate", handlePopOrHash);
+			window.removeEventListener("hashchange", handlePopOrHash);
+		};
+	}, [controlledStage, initialStage, onStageChange, spec.stages, urlSyncOptions]);
+
+	useEffect(() => {
+		if (!urlSyncOptions || !currentStage?.id) return;
+		if (!hasUrlWriteMountedRef.current) {
+			hasUrlWriteMountedRef.current = true;
+			return;
+		}
+		if (skipNextUrlWriteRef.current) {
+			skipNextUrlWriteRef.current = false;
+			return;
+		}
+		writeStageToUrl(currentStage.id, urlSyncOptions);
+	}, [currentStage?.id, urlSyncOptions]);
+
+	// Pausable walkthrough presentation loop (`autoPlayMs`, respects prefers-reduced-motion)
+	useEffect(() => {
+		if (
+			!hasWalkthrough ||
+			!autoPlayMs ||
+			isWalkthroughPaused ||
+			isViewportHovered ||
+			selectedNodeId !== null
+		) {
+			return undefined;
+		}
+		const timer = window.setTimeout(() => {
+			if (stageIndex + 1 < spec.stages.length) {
+				selectStage(stageIndex + 1, false);
+			} else if (autoPlayLoop) {
+				selectStage(0, false);
+			} else {
+				if (autoPlayPaused === undefined) {
+					setInternalAutoPlayPaused(true);
+				}
+				onAutoPlayChange?.(true);
+			}
+		}, autoPlayMs);
+		return () => window.clearTimeout(timer);
+	}, [
+		autoPlayLoop,
+		autoPlayMs,
+		autoPlayPaused,
+		hasWalkthrough,
+		isViewportHovered,
+		isWalkthroughPaused,
+		onAutoPlayChange,
+		selectStage,
+		selectedNodeId,
+		spec.stages.length,
+		stageIndex,
+	]);
+
+	const toggleWalkthrough = useCallback(() => {
+		if (!hasWalkthrough) return;
+		const nextPaused = !isWalkthroughPaused;
+		emitSound("switch");
+		if (autoPlayPaused === undefined) {
+			setInternalAutoPlayPaused(nextPaused);
+			if (!nextPaused && prefersReducedMotion) {
+				setMotionOverride(true);
+			}
+		}
+		onAutoPlayChange?.(nextPaused);
+	}, [
+		autoPlayPaused,
+		emitSound,
+		hasWalkthrough,
+		isWalkthroughPaused,
+		onAutoPlayChange,
+		prefersReducedMotion,
+	]);
 
 	// ArrowLeft / ArrowRight stage stepping when map container (or descendant) has focus
 	const handleRootKeyDown = useCallback(
@@ -2822,6 +3055,9 @@ function AxonMapCanvas({
 			data-theme={resolvedTheme.name}
 			data-animation-preset={resolvedAnimation.preset}
 			data-motion={resolvedAnimation.enabled ? "on" : "off"}
+			data-autoplay={
+				hasWalkthrough ? (isWalkthroughPaused ? "paused" : "playing") : undefined
+			}
 			style={rootStyle}
 			aria-label={spec.title}
 			tabIndex={interactive && spec.stages.length > 1 ? 0 : undefined}
@@ -2887,6 +3123,26 @@ function AxonMapCanvas({
 									<span>Next</span>
 									<ChevronRightIcon />
 								</button>
+								{hasWalkthrough ? (
+									<>
+										<span className="axon-nav-divider" aria-hidden="true" />
+										<button
+											type="button"
+											className="axon-nav-btn axon-play-btn"
+											aria-label={
+												isWalkthroughPaused
+													? "Play walkthrough"
+													: "Pause walkthrough"
+											}
+											aria-pressed={!isWalkthroughPaused}
+											data-playing={!isWalkthroughPaused ? "true" : "false"}
+											onClick={toggleWalkthrough}
+										>
+											{isWalkthroughPaused ? <PlayIcon /> : <PauseIcon />}
+											<span>{isWalkthroughPaused ? "Play" : "Pause"}</span>
+										</button>
+									</>
+								) : null}
 							</div>
 						) : null}
 					</div>
@@ -2950,6 +3206,8 @@ function AxonMapCanvas({
 					className="axon-viewport axon-stage-viewport"
 					data-interactive={interactive ? "true" : "false"}
 					data-dragging={isDragging ? "true" : "false"}
+					onMouseEnter={() => setIsViewportHovered(true)}
+					onMouseLeave={() => setIsViewportHovered(false)}
 					onPointerDown={handlePointerDown}
 					onPointerMove={handlePointerMove}
 					onPointerUp={handlePointerUp}
@@ -3492,6 +3750,12 @@ export function AxonMapWithParser({
 	showControls = true,
 	showNarrative = true,
 	interactive = true,
+	autoPlayMs,
+	autoPlayLoop = true,
+	autoPlayPaused,
+	defaultAutoPlayPaused = false,
+	onAutoPlayChange,
+	syncUrl,
 }: AxonMapProps & {
 	parseSpec: (input: string | AxonSpec) => AxonParseResult;
 }) {
@@ -3535,6 +3799,12 @@ export function AxonMapWithParser({
 			showControls={showControls}
 			showNarrative={showNarrative}
 			interactive={interactive}
+			autoPlayMs={autoPlayMs}
+			autoPlayLoop={autoPlayLoop}
+			autoPlayPaused={autoPlayPaused}
+			defaultAutoPlayPaused={defaultAutoPlayPaused}
+			onAutoPlayChange={onAutoPlayChange}
+			syncUrl={syncUrl}
 		/>
 	);
 }
