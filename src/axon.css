@@ -455,6 +455,168 @@
 	color: var(--axon-accent);
 }
 
+/* Live Telemetry Strip & Real-Time Pulses */
+
+.axon-live-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 8px 12px;
+	padding: 7px 14px;
+	background-color: var(--axon-surface);
+	border-bottom: 1px solid var(--axon-header-border, rgba(30, 18, 13, 0.14));
+}
+
+.axon-live-status-group {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+	flex: 1 1 220px;
+}
+
+.axon-live-status {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 2px 8px;
+	border-radius: var(--axon-radius-pill);
+	border: 1px solid var(--axon-border);
+	background-color: var(--axon-paper);
+	font-family: var(--axon-font-mono);
+	font-size: 10.5px;
+	font-weight: 700;
+	letter-spacing: 0.05em;
+	color: var(--axon-ink-soft);
+	flex-shrink: 0;
+}
+
+.axon-live-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background-color: var(--axon-muted);
+	flex-shrink: 0;
+}
+
+.axon-live-status[data-live-status="connected"] {
+	border-color: var(--axon-success-border);
+	background-color: var(--axon-success-bg);
+	color: var(--axon-success);
+}
+
+.axon-live-status[data-live-status="connected"] .axon-live-dot {
+	background-color: var(--axon-success);
+	animation: axonLivePulse 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.axon-live-status[data-live-status="connecting"],
+.axon-live-status[data-live-status="reconnecting"] {
+	border-color: var(--axon-warn-border);
+	background-color: var(--axon-warn-bg);
+	color: var(--axon-warn);
+}
+
+.axon-live-status[data-live-status="connecting"] .axon-live-dot,
+.axon-live-status[data-live-status="reconnecting"] .axon-live-dot {
+	background-color: var(--axon-warn);
+}
+
+.axon-live-status[data-live-status="error"] {
+	border-color: var(--axon-danger-border);
+	background-color: var(--axon-danger-bg);
+	color: var(--axon-danger);
+}
+
+.axon-live-status[data-live-status="error"] .axon-live-dot {
+	background-color: var(--axon-danger);
+}
+
+.axon-live-ticker {
+	min-width: 0;
+	max-width: 100%;
+	font-family: var(--axon-font-mono);
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--axon-ink-soft);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.axon-live-widgets {
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.axon-live-widget {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 5px;
+	padding: 2px 8px;
+	border-radius: var(--axon-radius-sm);
+	border: 1px solid var(--axon-border);
+	background-color: var(--axon-paper);
+	font-family: var(--axon-font-mono);
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.axon-live-widget[data-tone="good"] {
+	background-color: var(--axon-success-bg);
+	border-color: var(--axon-success-border);
+}
+
+.axon-live-widget[data-tone="warn"] {
+	background-color: var(--axon-warn-bg);
+	border-color: var(--axon-warn-border);
+}
+
+.axon-live-widget-label {
+	font-size: 10px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--axon-muted);
+}
+
+.axon-live-widget-value {
+	font-weight: 700;
+	color: var(--axon-ink);
+}
+
+.axon-live-widget[data-tone="good"] .axon-live-widget-value {
+	color: var(--axon-success);
+}
+
+.axon-live-widget[data-tone="warn"] .axon-live-widget-value {
+	color: var(--axon-warn);
+}
+
+.axon-live-widget-sep {
+	color: var(--axon-muted);
+}
+
+.axon-live-pulses-layer {
+	pointer-events: none;
+}
+
+@keyframes axonLivePulse {
+	0%,
+	100% {
+		opacity: 1;
+		transform: scale(1);
+	}
+	50% {
+		opacity: 0.45;
+		transform: scale(0.84);
+	}
+}
+
 /* Interactive SVG Viewport */
 
 .axon-viewport {
@@ -1291,7 +1453,8 @@
 .axon-root[data-motion="off"] .axon-pipe-connect-stroke,
 .axon-root[data-motion="off"] .axon-pipe-stream,
 .axon-root[data-motion="off"] .axon-inspector-content,
-.axon-root[data-motion="off"] .axon-narrative-body {
+.axon-root[data-motion="off"] .axon-narrative-body,
+.axon-root[data-motion="off"] .axon-live-dot {
 	animation: none;
 }
 
@@ -1337,7 +1500,8 @@
 	.axon-pipe-connect-stroke,
 	.axon-pipe-stream,
 	.axon-inspector-content,
-	.axon-narrative-body {
+	.axon-narrative-body,
+	.axon-live-dot {
 		animation: none;
 	}
 

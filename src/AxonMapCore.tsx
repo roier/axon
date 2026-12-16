@@ -24,6 +24,8 @@ import {
 	samplePipeRoute,
 	sortNodesIsometric,
 } from "./geometry.js";
+import { formatLiveClock, formatLiveUptime } from "./live.js";
+import { useAxonLive } from "./liveReact.js";
 import { RISOGRAPH_PALETTES, resolvePalette } from "./palettes.js";
 import {
 	SVG_MONO_FONT,
@@ -48,7 +50,7 @@ import {
 	resolveStageIndex,
 	resolveZoneColors,
 } from "./renderPrimitives.js";
-import { resolveTheme } from "./themes.js";
+import { type ResolvedAxonTheme, resolveTheme } from "./themes.js";
 import {
 	readStageFromUrl,
 	resolveStageUrlOptions,
@@ -58,6 +60,13 @@ import {
 import type {
 	AxonAnimationConfig,
 	AxonDestroyEffect,
+	AxonLiveClockOptions,
+	AxonLiveConnectionStatus,
+	AxonLivePulseEvent,
+	AxonLiveSnapshot,
+	AxonLiveSource,
+	AxonLiveUptimeOptions,
+	AxonLiveWidgetsConfig,
 	AxonMapProps,
 	AxonNode,
 	AxonNodeStatus,
@@ -670,6 +679,531 @@ function DynamicPacketStream({
 	);
 }
 
+interface LivePulseTraveler {
+	id: number;
+	pipeId: string;
+	route: PipeRouteGeometry;
+	color: string;
+	shape: AxonPacketShape;
+	startAt: number;
+	durationMs: number;
+	pitch: number;
+	from: string;
+	to: string;
+	arrived: boolean;
+}
+
+interface LivePulseArrivalRipple {
+	id: number;
+	x: number;
+	y: number;
+	color: string;
+	startAt: number;
+	durationMs: number;
+}
+
+function LivePipePulseLayer({
+	live,
+	pipes,
+	pipeRoutes,
+	prismMap,
+	specPalettes,
+	themeName,
+	animationEnabled,
+	prefersReducedMotion,
+	emitSound,
+}: {
+	live: AxonLiveSource;
+	pipes: AxonPipe[];
+	pipeRoutes: Map<string, PipeRouteGeometry>;
+	prismMap: Map<string, PrismGeometry>;
+	specPalettes?: Record<string, Partial<RisographPalette>>;
+	themeName: ResolvedAxonTheme["name"];
+	animationEnabled: boolean;
+	prefersReducedMotion: boolean;
+	emitSound: (event: AxonSoundEvent, detail?: AxonSoundEventDetail) => void;
+}) {
+	const [renderState, setRenderState] = useState<{
+		packets: Array<{
+			id: number;
+			x: number;
+			y: number;
+			color: string;
+			shape: AxonPacketShape;
+			opacity: number;
+		}>;
+		ripples: Array<{
+			id: number;
+			x: number;
+			y: number;
+			r: number;
+			color: string;
+			opacity: number;
+		}>;
+		activePipeIds: string[];
+	}>({ packets: [], ripples: [], activePipeIds: [] });
+
+	const emitRef = useRef(emitSound);
+	emitRef.current = emitSound;
+
+	const pipeLookup = useMemo(() => {
+		const map = new Map<string, AxonPipe>();
+		for (const p of pipes) map.set(p.id, p);
+		return map;
+	}, [pipes]);
+
+	const pipeColorLookup = useMemo(() => {
+		const map = new Map<string, string>();
+		for (const p of pipes) {
+			const fromPrism = prismMap.get(p.from);
+			if (!fromPrism) continue;
+			const fromPalette = resolvePalette(fromPrism.node.palette, specPalettes);
+			map.set(p.id, resolvePipeColor(p, fromPalette, themeName));
+		}
+		return map;
+	}, [pipes, prismMap, specPalettes, themeName]);
+
+	useEffect(() => {
+		if (typeof window === "undefined") return undefined;
+
+		let cancelled = false;
+		let rafId = 0;
+		let seq = 1;
+		const travelers: LivePulseTraveler[] = [];
+		const ripples: LivePulseArrivalRipple[] = [];
+		const timers = new Set<number>();
+
+		const startLoop = () => {
+			if (rafId !== 0 || cancelled) return;
+			const tick = (now: number) => {
+				if (cancelled) return;
+				const nextPackets: Array<{
+					id: number;
+					x: number;
+					y: number;
+					color: string;
+					shape: AxonPacketShape;
+					opacity: number;
+				}> = [];
+				const nextRipples: Array<{
+					id: number;
+					x: number;
+					y: number;
+					r: number;
+					color: string;
+					opacity: number;
+				}> = [];
+				const activeSet = new Set<string>();
+
+				for (let i = travelers.length - 1; i >= 0; i -= 1) {
+					const item = travelers[i];
+					const progress = (now - item.startAt) / item.durationMs;
+					if (progress >= 1) {
+						if (!item.arrived) {
+							item.arrived = true;
+							ripples.push({
+								id: item.id,
+								x: item.route.endSocket.point.x,
+								y: item.route.endSocket.point.y,
+								color: item.color,
+								startAt: now,
+								durationMs: 420,
+							});
+							emitRef.current("packet-arrive", {
+								pipeId: item.pipeId,
+								from: item.from,
+								to: item.to,
+								shape: item.shape,
+								pitch: Number((item.pitch * 0.92).toFixed(3)),
+							});
+						}
+						travelers.splice(i, 1);
+						continue;
+					}
+					if (progress < 0) continue;
+					activeSet.add(item.pipeId);
+					const sample = samplePipeRoute(item.route, progress);
+					let opacity = 1;
+					if (progress < 0.08) opacity = progress / 0.08;
+					else if (progress > 0.92) opacity = (1 - progress) / 0.08;
+					nextPackets.push({
+						id: item.id,
+						x: sample.point.x,
+						y: sample.point.y,
+						color: item.color,
+						shape: item.shape,
+						opacity: Number(Math.max(0, Math.min(1, opacity)).toFixed(3)),
+					});
+				}
+
+				for (let i = ripples.length - 1; i >= 0; i -= 1) {
+					const r = ripples[i];
+					const rp = (now - r.startAt) / r.durationMs;
+					if (rp >= 1) {
+						ripples.splice(i, 1);
+						continue;
+					}
+					const eased = 1 - (1 - rp) * (1 - rp);
+					nextRipples.push({
+						id: r.id,
+						x: r.x,
+						y: r.y,
+						r: Number((4.8 + eased * 8.6).toFixed(2)),
+						color: r.color,
+						opacity: Number(((1 - rp) * 0.78).toFixed(3)),
+					});
+				}
+
+				setRenderState({
+					packets: nextPackets,
+					ripples: nextRipples,
+					activePipeIds: [...activeSet],
+				});
+
+				if (travelers.length > 0 || ripples.length > 0) {
+					rafId = window.requestAnimationFrame(tick);
+				} else {
+					rafId = 0;
+				}
+			};
+			rafId = window.requestAnimationFrame(tick);
+		};
+
+		const unsubscribe = live.onPulse((event: AxonLivePulseEvent) => {
+			if (cancelled) return;
+			const pipe = pipeLookup.get(event.pipeId);
+			const route = pipeRoutes.get(event.pipeId);
+			if (!pipe || !route) return;
+
+			const baseColor = pipeColorLookup.get(pipe.id) ?? "#FE5226";
+			const color = event.payload.color ?? pipe.packetColor ?? baseColor;
+			const shape: AxonPacketShape =
+				event.payload.shape ?? pipe.packetShape ?? "sphere";
+			const durationMs = Math.max(200, event.payload.durationMs ?? 780);
+			const count = Math.max(1, Math.min(4, event.payload.count ?? 1));
+			const pitch = event.payload.pitch ?? 1;
+
+			if (prefersReducedMotion || !animationEnabled) {
+				emitRef.current("packet-send", {
+					pipeId: pipe.id,
+					from: pipe.from,
+					to: pipe.to,
+					shape,
+					pitch,
+				});
+				emitRef.current("packet-arrive", {
+					pipeId: pipe.id,
+					from: pipe.from,
+					to: pipe.to,
+					shape,
+					pitch: Number((pitch * 0.92).toFixed(3)),
+				});
+				const staticId = seq++;
+				setRenderState({
+					packets: [
+						{
+							id: staticId,
+							x: route.midPoint.x,
+							y: route.midPoint.y,
+							color,
+							shape,
+							opacity: 1,
+						},
+					],
+					ripples: [
+						{
+							id: staticId,
+							x: route.endSocket.point.x,
+							y: route.endSocket.point.y,
+							r: 8.5,
+							color,
+							opacity: 0.65,
+						},
+					],
+					activePipeIds: [pipe.id],
+				});
+				const tid = window.setTimeout(() => {
+					timers.delete(tid);
+					if (!cancelled) {
+						setRenderState({ packets: [], ripples: [], activePipeIds: [] });
+					}
+				}, 420);
+				timers.add(tid);
+				return;
+			}
+
+			const launchOne = (launchDelayMs: number) => {
+				const spawn = () => {
+					if (cancelled) return;
+					emitRef.current("packet-send", {
+						pipeId: pipe.id,
+						from: pipe.from,
+						to: pipe.to,
+						shape,
+						pitch,
+					});
+					travelers.push({
+						id: seq++,
+						pipeId: pipe.id,
+						route,
+						color,
+						shape,
+						startAt: performance.now(),
+						durationMs,
+						pitch,
+						from: pipe.from,
+						to: pipe.to,
+						arrived: false,
+					});
+					startLoop();
+				};
+
+				if (launchDelayMs <= 0) {
+					spawn();
+				} else {
+					const tid = window.setTimeout(() => {
+						timers.delete(tid);
+						spawn();
+					}, launchDelayMs);
+					timers.add(tid);
+				}
+			};
+
+			for (let k = 0; k < count; k += 1) {
+				launchOne(k * 115);
+			}
+		});
+
+		return () => {
+			cancelled = true;
+			unsubscribe();
+			if (rafId !== 0) window.cancelAnimationFrame(rafId);
+			for (const tid of timers) window.clearTimeout(tid);
+			timers.clear();
+		};
+	}, [
+		animationEnabled,
+		live,
+		pipeColorLookup,
+		pipeLookup,
+		pipeRoutes,
+		prefersReducedMotion,
+	]);
+
+	if (
+		renderState.packets.length === 0 &&
+		renderState.ripples.length === 0 &&
+		renderState.activePipeIds.length === 0
+	) {
+		return null;
+	}
+
+	return (
+		<g className="axon-live-pulses-layer" aria-hidden="true">
+			{renderState.activePipeIds.map((pipeId) => {
+				const route = pipeRoutes.get(pipeId);
+				if (!route) return null;
+				const color = pipeColorLookup.get(pipeId) ?? "var(--axon-accent, #FE5226)";
+				return (
+					<path
+						key={`live-track-${pipeId}`}
+						d={route.path}
+						className="axon-live-pipe-highlight"
+						fill="none"
+						stroke={color}
+						strokeWidth="2.4"
+						strokeOpacity="0.34"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+					/>
+				);
+			})}
+			{renderState.packets.map((pkt) => (
+				<g
+					key={`live-pkt-${pkt.id}`}
+					className="axon-live-packet"
+					transform={`translate(${pkt.x}, ${pkt.y})`}
+					opacity={pkt.opacity}
+				>
+					<circle
+						r="7.4"
+						fill="none"
+						stroke={pkt.color}
+						strokeOpacity="0.48"
+						strokeWidth="1.4"
+					/>
+					<PacketGlyph shape={pkt.shape} color={pkt.color} />
+				</g>
+			))}
+			{renderState.ripples.map((rip) => (
+				<circle
+					key={`live-rip-${rip.id}`}
+					className="axon-live-arrival"
+					cx={rip.x}
+					cy={rip.y}
+					r={rip.r}
+					fill="none"
+					stroke={rip.color}
+					strokeWidth="2"
+					opacity={rip.opacity}
+				/>
+			))}
+		</g>
+	);
+}
+
+const LIVE_STATUS_LABELS: Record<AxonLiveConnectionStatus, string> = {
+	idle: "READY",
+	connecting: "CONNECTING",
+	connected: "LIVE",
+	reconnecting: "RECONNECTING",
+	disconnected: "OFFLINE",
+	error: "ERROR",
+};
+
+function resolveLiveWidgetsConfig(
+	liveWidgets?: boolean | AxonLiveWidgetsConfig,
+): {
+	enabled: boolean;
+	clock: AxonLiveClockOptions | null;
+	uptime: AxonLiveUptimeOptions | null;
+	ticker: boolean;
+} {
+	if (liveWidgets === false) {
+		return { enabled: false, clock: null, uptime: null, ticker: false };
+	}
+	const cfg = typeof liveWidgets === "object" ? liveWidgets : undefined;
+	if (cfg?.enabled === false) {
+		return { enabled: false, clock: null, uptime: null, ticker: false };
+	}
+	const clockCfg =
+		cfg?.clock === false
+			? null
+			: typeof cfg?.clock === "object"
+				? cfg.clock.enabled === false
+					? null
+					: cfg.clock
+				: {};
+	const uptimeCfg =
+		cfg?.uptime === false
+			? null
+			: typeof cfg?.uptime === "object"
+				? cfg.uptime.enabled === false
+					? null
+					: cfg.uptime
+				: {};
+	return {
+		enabled: true,
+		clock: clockCfg,
+		uptime: uptimeCfg,
+		ticker: cfg?.ticker ?? true,
+	};
+}
+
+function AxonLiveBar({
+	snapshot,
+	config,
+	isHydrated,
+}: {
+	snapshot: AxonLiveSnapshot;
+	config: {
+		enabled: boolean;
+		clock: AxonLiveClockOptions | null;
+		uptime: AxonLiveUptimeOptions | null;
+		ticker: boolean;
+	};
+	isHydrated: boolean;
+}) {
+	const [nowMs, setNowMs] = useState<number>(() => snapshot.startedAt);
+
+	useEffect(() => {
+		if (!isHydrated || (!config.clock && !config.uptime)) return undefined;
+		setNowMs(Date.now());
+		const tid = window.setInterval(() => {
+			setNowMs(Date.now());
+		}, 1000);
+		return () => window.clearInterval(tid);
+	}, [config.clock, config.uptime, isHydrated]);
+
+	const statusText = LIVE_STATUS_LABELS[snapshot.status];
+	const uptimeStart = config.uptime?.startedAt ?? snapshot.startedAt;
+	const uptimeValue = isHydrated
+		? formatLiveUptime(Math.max(0, nowMs - uptimeStart))
+		: "00m 00s";
+	const clockValue = isHydrated
+		? formatLiveClock(nowMs, config.clock ?? undefined)
+		: "--:--:--";
+
+	return (
+		<div
+			className="axon-live-bar"
+			role="region"
+			aria-label="Live telemetry"
+			data-live-status={snapshot.status}
+		>
+			<div className="axon-live-status-group">
+				<span
+					className="axon-live-status"
+					data-live-status={snapshot.status}
+					title={snapshot.statusDetail}
+				>
+					<span className="axon-live-dot" aria-hidden="true" />
+					<span>{statusText}</span>
+				</span>
+
+				{config.ticker ? (
+					<span className="axon-live-ticker" title={snapshot.lastPulse?.payload.label ?? snapshot.lastPulse?.pipeId}>
+						{snapshot.lastPulse
+							? `${snapshot.lastPulse.pipeId}${
+									snapshot.lastPulse.payload.label
+										? ` · ${snapshot.lastPulse.payload.label}`
+										: ""
+								}`
+							: "Awaiting live events"}
+					</span>
+				) : null}
+			</div>
+
+			<div className="axon-live-widgets">
+				{snapshot.widgets.map((widget) => (
+					<span
+						key={widget.id}
+						className="axon-live-widget"
+						data-tone={widget.tone ?? "neutral"}
+					>
+						<span className="axon-live-widget-label">{widget.label}</span>
+						<span className="axon-live-widget-value">{widget.value}</span>
+					</span>
+				))}
+
+				{config.uptime ? (
+					<span className="axon-live-widget" data-widget="uptime">
+						<span className="axon-live-widget-label">
+							{config.uptime.label ?? "UP"}
+						</span>
+						<span className="axon-live-widget-value">{uptimeValue}</span>
+						<span className="axon-live-widget-sep" aria-hidden="true">
+							·
+						</span>
+						<span className="axon-live-widget-value">
+							{snapshot.pulseCount}
+						</span>
+					</span>
+				) : null}
+
+				{config.clock ? (
+					<span className="axon-live-widget" data-widget="clock">
+						<span className="axon-live-widget-label">
+							{config.clock.label ?? "UTC"}
+						</span>
+						<span className="axon-live-widget-value">{clockValue}</span>
+					</span>
+				) : null}
+			</div>
+		</div>
+	);
+}
+
 function RisographShapeBody({
 	prism,
 	palette,
@@ -1122,6 +1656,8 @@ function RisographPrism({
 	prism,
 	palette,
 	status,
+	badgeOverride,
+	isLiveUpdated = false,
 	highlighted,
 	pinned,
 	dimmed,
@@ -1142,6 +1678,8 @@ function RisographPrism({
 	prism: PrismGeometry;
 	palette: RisographPalette;
 	status: AxonNodeStatus;
+	badgeOverride?: string | null;
+	isLiveUpdated?: boolean;
 	highlighted: boolean;
 	pinned: boolean;
 	dimmed: boolean;
@@ -1163,11 +1701,15 @@ function RisographPrism({
 	const cx = center.x;
 	const cy = center.y;
 
+	const effectiveBadge =
+		badgeOverride !== undefined ? (badgeOverride ?? undefined) : node.badge;
+	const hasLiveBadge =
+		badgeOverride !== undefined && badgeOverride !== null;
 	const strokeColor = highlighted
 		? "var(--axon-accent, #FE5226)"
 		: "var(--axon-prism-stroke, #1E120D)";
-	const badgeWidth = node.badge
-		? Math.max(76, node.badge.length * 6.0 + 18)
+	const badgeWidth = effectiveBadge
+		? Math.max(76, effectiveBadge.length * 6.0 + (hasLiveBadge ? 26 : 18))
 		: 0;
 	const subtitleBridgeWidth = node.subtitle
 		? Math.max(w * 1.4, node.subtitle.length * 6.0 + 16)
@@ -1362,6 +1904,7 @@ function RisographPrism({
 			data-node-id={node.id}
 			data-shape={shape}
 			data-entering={entering ? "true" : undefined}
+			data-live-override={isLiveUpdated ? "true" : undefined}
 		>
 			<g className={enterClasses} style={enterStyle}>
 				<g
@@ -1388,7 +1931,7 @@ function RisographPrism({
 				>
 					<g className="axon-spotlight" data-dimmed={dimmed ? "true" : "false"}>
 						{/* Invisible hover bridges prevent flicker between prism, badge, and subtitle */}
-						{node.badge ? (
+						{effectiveBadge ? (
 							<rect
 								x={cx - badgeWidth / 2}
 								y={badgeY - 10}
@@ -1419,8 +1962,11 @@ function RisographPrism({
 						/>
 
 						{/* Floating pill badge */}
-						{node.badge ? (
-							<g transform={`translate(${cx}, ${badgeY})`}>
+						{effectiveBadge ? (
+							<g
+								className={hasLiveBadge ? "axon-node-badge axon-node-badge--live" : "axon-node-badge"}
+								transform={`translate(${cx}, ${badgeY})`}
+							>
 								<rect
 									x={-badgeWidth / 2}
 									y="-9"
@@ -1431,8 +1977,17 @@ function RisographPrism({
 									stroke="var(--axon-prism-stroke, #1E120D)"
 									strokeWidth="1.3"
 								/>
+								{hasLiveBadge ? (
+									<circle
+										className="axon-live-badge-dot"
+										cx={-badgeWidth / 2 + 9}
+										cy="-1"
+										r="2.4"
+										fill={palette.tagText}
+									/>
+								) : null}
 								<text
-									x="0"
+									x={hasLiveBadge ? "3.5" : "0"}
 									y="2.2"
 									textAnchor="middle"
 									fontFamily={SVG_MONO_FONT}
@@ -1440,7 +1995,7 @@ function RisographPrism({
 									fontWeight="700"
 									fill={palette.tagText}
 								>
-									{node.badge}
+									{effectiveBadge}
 								</text>
 							</g>
 						) : null}
@@ -1558,6 +2113,8 @@ function AxonMapCanvas({
 	defaultAutoPlayPaused,
 	onAutoPlayChange,
 	syncUrl,
+	live,
+	liveWidgets,
 }: {
 	spec: AxonSpec;
 	initialStage?: string | number;
@@ -1577,11 +2134,19 @@ function AxonMapCanvas({
 	defaultAutoPlayPaused: boolean;
 	onAutoPlayChange?: (paused: boolean) => void;
 	syncUrl?: boolean | AxonStageUrlOptions;
+	live?: AxonLiveSource;
+	liveWidgets?: boolean | AxonLiveWidgetsConfig;
 }) {
 	const rawId = useId();
 	const svgPrefix = useMemo(
 		() => `axon_${rawId.replace(/[^a-zA-Z0-9_-]/g, "")}`,
 		[rawId],
+	);
+
+	const liveSnapshot = useAxonLive(live);
+	const resolvedLiveWidgets = useMemo(
+		() => resolveLiveWidgetsConfig(liveWidgets),
+		[liveWidgets],
 	);
 
 	const resolvedTheme = useMemo(
@@ -1690,13 +2255,26 @@ function AxonMapCanvas({
 		pipeConnectSeq,
 	} = activeTransition;
 
+	const getEffectiveNodeStatus = useCallback(
+		(nodeId: string): AxonNodeStatus => {
+			if (live) {
+				const overrideState = liveSnapshot.nodes[nodeId]?.state;
+				if (overrideState !== undefined) return overrideState;
+			}
+			return getNodeStatus(currentStage, nodeId);
+		},
+		[currentStage, live, liveSnapshot.nodes],
+	);
+
 	const visibleNodeSet = useMemo(() => {
-		const set = new Set<string>(currentStage.activeNodes);
-		for (const id of currentStage.standbyNodes ?? []) set.add(id);
-		for (const id of currentStage.legacyNodes ?? []) set.add(id);
-		for (const id of currentStage.dangerNodes ?? []) set.add(id);
+		const set = new Set<string>();
+		for (const node of spec.nodes) {
+			if (isLiveStatus(getEffectiveNodeStatus(node.id))) {
+				set.add(node.id);
+			}
+		}
 		return set;
-	}, [currentStage]);
+	}, [getEffectiveNodeStatus, spec.nodes]);
 
 	const activePipeSet = useMemo(
 		() => new Set(currentStage.activePipes),
@@ -1945,10 +2523,30 @@ function AxonMapCanvas({
 	const nodeMap = useMemo(() => {
 		const map = new Map<string, AxonNode>();
 		for (const node of spec.nodes) {
-			map.set(node.id, node);
+			if (!live) {
+				map.set(node.id, node);
+				continue;
+			}
+			const override = liveSnapshot.nodes[node.id];
+			if (!override) {
+				map.set(node.id, node);
+				continue;
+			}
+			const nextBadge =
+				override.badge !== undefined
+					? (override.badge ?? undefined)
+					: node.badge;
+			const nextMetrics = override.metrics
+				? { ...(node.metrics ?? {}), ...override.metrics }
+				: node.metrics;
+			map.set(node.id, {
+				...node,
+				badge: nextBadge,
+				metrics: nextMetrics,
+			});
 		}
 		return map;
-	}, [spec.nodes]);
+	}, [live, liveSnapshot.nodes, spec.nodes]);
 
 	const clampPan = useCallback(
 		(x: number, y: number, z: number): IsoPoint => {
@@ -2365,7 +2963,7 @@ function AxonMapCanvas({
 		: null;
 
 	const inspectedStatus = inspectedNode
-		? getNodeStatus(currentStage, inspectedNode.id)
+		? getEffectiveNodeStatus(inspectedNode.id)
 		: null;
 
 	const inspectedPalette =
@@ -3201,6 +3799,14 @@ function AxonMapCanvas({
 					</div>
 				</div>
 
+				{live && resolvedLiveWidgets.enabled ? (
+					<AxonLiveBar
+						snapshot={liveSnapshot}
+						config={resolvedLiveWidgets}
+						isHydrated={isHydrated}
+					/>
+				) : null}
+
 				<div
 					ref={viewportRef}
 					className="axon-viewport axon-stage-viewport"
@@ -3404,7 +4010,7 @@ function AxonMapCanvas({
 											resolvedTheme.name,
 										);
 										const hasLiveNode = plate.zone.nodes.some(
-											(id) => getNodeStatus(currentStage, id) !== "hidden",
+											(id) => getEffectiveNodeStatus(id) !== "hidden",
 										);
 										const isZoneDimmed =
 											connectedNodeIds !== null &&
@@ -3521,9 +4127,13 @@ function AxonMapCanvas({
 									return sortedNodes.map((node) => {
 										const prism = prismMap.get(node.id);
 										if (!prism) return null;
-										const status = getNodeStatus(currentStage, node.id);
+										const effectiveNode = nodeMap.get(node.id) ?? node;
+										const liveOverride = live
+											? liveSnapshot.nodes[node.id]
+											: undefined;
+										const status = getEffectiveNodeStatus(node.id);
 										const effectivePalette = resolveEffectivePalette(
-											node,
+											effectiveNode,
 											status,
 											spec.palettes,
 										);
@@ -3544,6 +4154,8 @@ function AxonMapCanvas({
 												prism={prism}
 												palette={effectivePalette}
 												status={status}
+												badgeOverride={liveOverride?.badge}
+												isLiveUpdated={Boolean(liveOverride)}
 												highlighted={isHighlighted}
 												pinned={selectedNodeId === node.id}
 												dimmed={isDimmed}
@@ -3584,6 +4196,19 @@ function AxonMapCanvas({
 							{/* Dedicated foreground overhead UDP/packet trajectories & spheres (topCenter -> topCenter) */}
 							<g className="axon-packets-layer">
 								{spec.pipes.map((pipe) => renderPacketPipe(pipe))}
+								{live ? (
+									<LivePipePulseLayer
+										live={live}
+										pipes={spec.pipes}
+										pipeRoutes={pipeRoutes}
+										prismMap={prismMap}
+										specPalettes={spec.palettes}
+										themeName={resolvedTheme.name}
+										animationEnabled={resolvedAnimation.enabled}
+										prefersReducedMotion={prefersReducedMotion}
+										emitSound={emitSound}
+									/>
+								) : null}
 							</g>
 
 							{/* Collision-free pipe labels rendered cleanly above routes */}
@@ -3756,6 +4381,8 @@ export function AxonMapWithParser({
 	defaultAutoPlayPaused = false,
 	onAutoPlayChange,
 	syncUrl,
+	live,
+	liveWidgets,
 }: AxonMapProps & {
 	parseSpec: (input: string | AxonSpec) => AxonParseResult;
 }) {
@@ -3805,6 +4432,8 @@ export function AxonMapWithParser({
 			defaultAutoPlayPaused={defaultAutoPlayPaused}
 			onAutoPlayChange={onAutoPlayChange}
 			syncUrl={syncUrl}
+			live={live}
+			liveWidgets={liveWidgets}
 		/>
 	);
 }

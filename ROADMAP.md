@@ -21,7 +21,7 @@ Planned milestones and incremental improvements for **[@roier/axon](https://gith
 - [x] **Keyboard navigation & ARIA live announcements for stages and nodes** — Support Left/Right arrow keys for stage stepping, Tab/Enter focus on isometric prisms with visible focus indicators, and an `aria-live="polite"` region announcing stage changes and node metrics.
 - [x] **Controlled stage prop & pausable walkthrough mode** — Support external controlled `stage` state, optional URL query/hash synchronization helper, and an `autoPlayMs` presentation loop that respects `prefers-reduced-motion`.
 - [x] **Declarative isometric zone plates (`zones`)** — Support grouping nodes onto labeled isometric floor plates (e.g., Edge PoP, VPC, Availability Zone) rendered beneath the prism layer.
-- [ ] **Real-time live events, telemetry widgets & API connectors (`createAxonLive()`)** — Add an imperative live controller (`pulse(pipeId, payload)`, `setNodeMetric()`, `setNodeState()`, live clock/uptime widgets) plus pluggable `connectSSE()`, `connectWebSocket()`, and `connectPolling()` adapters so external APIs and webhooks (e.g., incoming WhatsApp messages, payments, health checks) trigger real-time pipe pulses, live node badges, and optional `@roier/tono` sound events.
+- [x] **Real-time live events, telemetry widgets & API connectors (`createAxonLive()`)** — Add an imperative live controller (`pulse(pipeId, payload)`, `setNodeMetric()`, `setNodeState()`, live clock/uptime widgets) plus pluggable `connectSSE()`, `connectWebSocket()`, and `connectPolling()` adapters so external APIs and webhooks (e.g., incoming WhatsApp messages, payments, health checks) trigger real-time pipe pulses, live node badges, and optional `@roier/tono` sound events.
 
 ## Examples & Integration Guides
 

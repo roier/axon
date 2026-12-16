@@ -4,6 +4,18 @@ All notable changes to **@roier/axon** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.10.0] — 2026-12-16
+
+### Added
+- **Real-Time Live Events, Telemetry Widgets & API Connectors (`src/live.ts`, `src/liveReact.ts`, `@roier/axon/live`)**:
+  - Added strict TypeScript, zero-dependency, SSR-safe imperative live controller `createAxonLive<NodeIds, PipeIds>()` with `pulse(pipeId, payload)`, `setNodeMetric()`, `clearNodeMetric()`, `setNodeBadge()`, `setNodeState()`, `clearNode()`, `setWidget()`, `removeWidget()`, `setConnectionStatus()`, `applyEvent()`, `reset()`, and `destroy()`.
+  - Added pluggable real-time transport adapters: `connectSSE()` (Server-Sent Events with named event listeners and custom parser/mapper), `connectWebSocket()` (WebSocket with exponential-backoff auto-reconnect, keepalive heartbeats, and `send()`), and `connectPolling()` (HTTP `fetch` or async fetcher polling with `pause()`, `resume()`, `trigger()`, visibility-aware throttling, and `stopOnError`), plus declarative `applyLiveEvent()` batch/event support.
+  - Added React `useAxonLive()` hook and `<AxonMap live={...} liveWidgets={...} />` integration (`src/AxonMapCore.tsx`, `src/axon.css`):
+    - On-demand `requestAnimationFrame` `<LivePipePulseLayer />` rendering traveling Risograph spheres/cubes along any active or dormant pipe route with arrival ripples and `packet-send` / `packet-arrive` `onSoundEvent` hooks (compatible with `@roier/tono` and `prefers-reduced-motion: reduce`).
+    - Real-time node badge pills (`.axon-node-badge--live`), node status transitions (`active`, `standby`, `legacy`, `danger`, `destroyed`, `hidden`), and live docked inspector metrics.
+    - Scoped `.axon-live-bar` telemetry strip featuring live connection status indicator, event pulse ticker, custom telemetry KPI widgets, tabular-nums uptime/event counter, and live clock widget across `light`, `dark`, and `print` themes.
+  - Published zero-React, zero-YAML standalone subpath export `@roier/axon/live` (`dist/live.mjs` + `dist/live.d.ts`) alongside `@roier/axon` and `@roier/axon/core`.
+
 ## [1.9.0] — 2026-12-12
 
 ### Added

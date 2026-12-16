@@ -45,7 +45,8 @@ Write clean architecture diagrams in YAML or JSON, step through migrations and f
 - **Vendor-Neutral Infrastructure Architect & Quoter (`<AxonArchitect />`, `@roier/axon/architect`, & `npx @roier/axon architect`)** — Describe any app in plain English or Spanish (landing page, headless e-commerce, complex SaaS, AI app) and let Axon design the isometric architecture with **zero AWS/GCP bias** — comparing Edge-Lean (Cloudflare/Turso), Modern PaaS (Vercel/Fly/Neon/Supabase), VPS Sovereign (Hetzner/Coolify/Docker), and Hyperscaler (GCP/AWS) options side-by-side with live per-layer provider & framework swapping and monthly/dev cost quotes.
 - **JSON Schema for VS Code Autocomplete (`axon.schema.json`)** — Draft 2020-12 JSON Schema exported via `@roier/axon/schema` for instant YAML/JSON IntelliSense via `yaml-language-server`.
 - **Tree-Shaken Core Entry (`@roier/axon/core`)** — Import `AxonMap`, `createAxonBuilder`, `defineAxonSpec`, themes, animations, palettes, and geometry **without bundling the `yaml` parser** (saving 240+ KiB raw).
-- **Optional Tactile Audio Hook** — Emits semantic sound events (`hover-tick`, `stage-drop`, `switch`, `zoom-in`, `zoom-out`) that plug directly into Web Audio engines like **Tono**.
+- **Real-Time Live Events, Telemetry Widgets & API Connectors (`createAxonLive()`)** — Stream live webhook/API traffic onto any diagram with `pulse()`, `setNodeMetric()`, `setNodeBadge()`, `setNodeState()`, live clock/uptime/KPI widgets, and pluggable `connectSSE()`, `connectWebSocket()`, and `connectPolling()` adapters (also available zero-React via `@roier/axon/live`).
+- **Optional Tactile Audio Hook** — Emits semantic sound events (`hover-tick`, `stage-drop`, `switch`, `zoom-in`, `zoom-out`, `packet-send`, `packet-arrive`) that plug directly into Web Audio engines like **Tono**.
 - **Standalone & SSR-Safe** — Self-contained `dist/axon.css` with scoped `.axon-*` classes, `prefers-reduced-motion` support, and unique React `useId()` SVG definitions.
 
 ---
@@ -634,7 +635,85 @@ Or enable built-in uncontrolled walkthrough & URL sync directly on `<AxonMap />`
 
 ---
 
-### 14. Optional `Tono` Sound Integration
+### 14. Real-Time Live Events, Telemetry Widgets & API Connectors (`createAxonLive()`)
+
+Drive live operational topologies from webhooks, Server-Sent Events, WebSockets, or HTTP health checks with `createAxonLive()` (also exported standalone with zero React/YAML via `@roier/axon/live`):
+
+```tsx
+import { useEffect, useMemo } from "react";
+import {
+  AxonMap,
+  connectSSE,
+  connectPolling,
+  createAxonLive,
+} from "@roier/axon/core";
+import "@roier/axon/axon.css";
+
+export function LiveWebhookTopology({ spec }) {
+  const live = useMemo(
+    () =>
+      createAxonLive({
+        spec,
+        widgets: [{ id: "region", label: "POP", value: "DFW", tone: "neutral" }],
+      }),
+    [spec],
+  );
+
+  useEffect(() => {
+    // 1. Stream incoming WhatsApp / Stripe events via SSE
+    const sse = connectSSE(live, "/api/webhooks/stream", {
+      eventNames: ["whatsapp", "payment"],
+      onMessage(data, ctrl, meta) {
+        if (meta.eventName === "whatsapp") {
+          ctrl.pulse("wa-ingest", {
+            label: "WA +1",
+            targetBadge: "MSG IN",
+            count: 2,
+          });
+        } else {
+          ctrl.pulse("pay-settle", { label: `$${data.amount}`, color: "#146C3E" });
+          ctrl.setNodeMetric("stripe", "Volume", data.dailyTotal);
+        }
+      },
+    });
+
+    // 2. Poll health checks every 5s
+    const poller = connectPolling(live, "/api/health", {
+      intervalMs: 5000,
+      onData(health, ctrl) {
+        ctrl.setNodeState("router", health.ok ? "active" : "danger");
+        ctrl.setNodeMetric("router", "P99", `${health.p99Ms}ms`);
+      },
+    });
+
+    return () => {
+      sse.close();
+      poller.close();
+      live.destroy();
+    };
+  }, [live]);
+
+  return (
+    <AxonMap
+      spec={spec}
+      live={live}
+      liveWidgets={{ clock: { timeZone: "UTC" }, uptime: true, ticker: true }}
+      onSoundEvent={(event, detail) => {
+        if (event === "packet-arrive") {
+          // Optional @roier/tono tactile ping
+        }
+      }}
+    />
+  );
+}
+```
+
+- **Imperative API**: `live.pulse(pipeId, payload)`, `live.setNodeMetric(nodeId, key, value)`, `live.setNodeBadge(nodeId, badge)`, `live.setNodeState(nodeId, state)`, `live.setWidget(id, { label, value, tone })`, `live.applyEvent(...)`, and `useAxonLive(live)`.
+- **Connectors**: `connectSSE()`, `connectWebSocket()` (with exponential-backoff reconnect & heartbeats), and `connectPolling()` (visibility-aware with `pause()` / `resume()` / `trigger()`).
+
+---
+
+### 15. Optional `Tono` Sound Integration
 
 Connect Axon's `onSoundEvent` callback to **[Tono](https://github.com/roier/tono)** (or any Web Audio engine) for crisp tactile audio feedback:
 

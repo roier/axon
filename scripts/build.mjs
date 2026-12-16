@@ -86,7 +86,19 @@ await Promise.all([
 		minify: false,
 	}),
 
-	// 6. Emit TypeScript declarations directly via native tsgo (no npx wrapper)
+	// 6. Bundle standalone live telemetry controller & API connectors (ZERO React, ZERO yaml)
+	build({
+		entryPoints: [resolve(rootDir, "src/live.ts")],
+		outfile: resolve(distDir, "live.mjs"),
+		bundle: true,
+		format: "esm",
+		platform: "neutral",
+		target: "es2022",
+		sourcemap: true,
+		minify: false,
+	}),
+
+	// 7. Emit TypeScript declarations directly via native tsgo (no npx wrapper)
 	execFileAsync(
 		tsgoBin,
 		["--emitDeclarationOnly", "--declaration", "--declarationDir", distDir],
@@ -108,7 +120,8 @@ const composeSize = (
 const architectSize = (
 	statSync(resolve(distDir, "architect.mjs")).size / 1024
 ).toFixed(1);
+const liveSize = (statSync(resolve(distDir, "live.mjs")).size / 1024).toFixed(1);
 const cssSize = (statSync(resolve(distDir, "axon.css")).size / 1024).toFixed(1);
 console.log(
-	`Built @roier/axon -> dist/index.mjs (${jsSize} KiB), dist/core.mjs (${coreSize} KiB), dist/renderStaticSvg.mjs (${svgSize} KiB), dist/compose.mjs (${composeSize} KiB), dist/architect.mjs (${architectSize} KiB), dist/axon.css (${cssSize} KiB)`,
+	`Built @roier/axon -> dist/index.mjs (${jsSize} KiB), dist/core.mjs (${coreSize} KiB), dist/renderStaticSvg.mjs (${svgSize} KiB), dist/compose.mjs (${composeSize} KiB), dist/architect.mjs (${architectSize} KiB), dist/live.mjs (${liveSize} KiB), dist/axon.css (${cssSize} KiB)`,
 );

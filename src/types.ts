@@ -343,6 +343,128 @@ export interface AxonStageUrlOptions {
 	historyMode?: "replace" | "push";
 }
 
+export type AxonLiveConnectionStatus =
+	| "idle"
+	| "connecting"
+	| "connected"
+	| "reconnecting"
+	| "disconnected"
+	| "error";
+
+export interface AxonLivePulsePayload {
+	/** Optional short label shown in the live event ticker (e.g. "WA +1", "$49.00", "200 OK") */
+	label?: string;
+	/** Custom fill color for the traveling pulse payload (defaults to pipe packet/stroke color) */
+	color?: string;
+	/** Geometric silhouette for the traveling pulse payload ("sphere" | "cube") */
+	shape?: AxonPacketShape;
+	/** Travel duration in milliseconds from source to destination (default: 780) */
+	durationMs?: number;
+	/** Number of staggered packets launched for this pulse (1–4, default: 1) */
+	count?: number;
+	/** Optional shorthand to update the destination node's live badge on this pulse */
+	targetBadge?: string;
+	/** Optional shorthand to update the destination node's live status on this pulse */
+	targetState?: AxonNodeStatus;
+	/** Optional shorthand to merge metrics into the destination node on this pulse */
+	targetMetrics?: Record<string, string>;
+	/** Optional pitch multiplier passed to `onSoundEvent` ("packet-send" / "packet-arrive") */
+	pitch?: number;
+	/** Optional arbitrary metadata attached to the pulse event */
+	meta?: Record<string, string | number | boolean>;
+}
+
+export interface AxonLivePulseEvent {
+	/** Monotonically increasing pulse sequence ID */
+	id: number;
+	/** Target pipe ID from `AxonSpec.pipes` */
+	pipeId: string;
+	/** Unix epoch timestamp in milliseconds */
+	timestamp: number;
+	/** Normalized pulse payload options */
+	payload: AxonLivePulsePayload;
+}
+
+export interface AxonLiveNodeOverride {
+	/** Optional node lifecycle/health state override */
+	state?: AxonNodeStatus;
+	/** Optional live node pill badge override (pass `null` or `""` to clear) */
+	badge?: string | null;
+	/** Optional merged live metrics dictionary */
+	metrics?: Record<string, string>;
+	/** Unix epoch timestamp of the latest update */
+	updatedAt: number;
+}
+
+export interface AxonLiveWidget {
+	/** Stable identifier for updating or removing the telemetry pill */
+	id: string;
+	/** Short uppercase telemetry label (e.g. "QUEUE", "P99", "THROUGHPUT") */
+	label: string;
+	/** Formatted telemetry value (e.g. "12", "18ms", "142/s") */
+	value: string;
+	/** Semantic visual tone */
+	tone?: AxonMetricTone;
+}
+
+export interface AxonLiveClockOptions {
+	enabled?: boolean;
+	/** Optional label prefix (default: "CLOCK") */
+	label?: string;
+	/** Optional IANA timezone (e.g. "UTC", "America/Mexico_City") */
+	timeZone?: string;
+	/** Use 12-hour format instead of 24-hour format (default: false) */
+	hour12?: boolean;
+}
+
+export interface AxonLiveUptimeOptions {
+	enabled?: boolean;
+	/** Optional label prefix (default: "UPTIME") */
+	label?: string;
+	/** Custom start epoch timestamp in ms (defaults to controller startedAt) */
+	startedAt?: number;
+}
+
+export interface AxonLiveWidgetsConfig {
+	/** Enable or disable the live telemetry bar when `live` is provided (default: true) */
+	enabled?: boolean;
+	/** Show live clock widget (default: true) */
+	clock?: boolean | AxonLiveClockOptions;
+	/** Show live uptime & event counter widget (default: true) */
+	uptime?: boolean | AxonLiveUptimeOptions;
+	/** Show latest pulse ticker pill (default: true) */
+	ticker?: boolean;
+}
+
+export interface AxonLiveSnapshot {
+	/** Active connector transport status */
+	status: AxonLiveConnectionStatus;
+	/** Optional status detail or error summary */
+	statusDetail?: string;
+	/** Epoch ms when the live controller started */
+	startedAt: number;
+	/** Total number of pulses dispatched */
+	pulseCount: number;
+	/** Most recent pulse event */
+	lastPulse: AxonLivePulseEvent | null;
+	/** Recent pulse history (newest last) */
+	recentPulses: readonly AxonLivePulseEvent[];
+	/** Per-node live overrides keyed by node ID */
+	nodes: Readonly<Record<string, AxonLiveNodeOverride>>;
+	/** Custom live telemetry widgets */
+	widgets: readonly AxonLiveWidget[];
+}
+
+/**
+ * Structural interface accepted by `<AxonMap live={...} />` so both untyped
+ * and strictly narrowed `AxonLiveController<NodeIds, PipeIds>` instances assign cleanly.
+ */
+export interface AxonLiveSource {
+	getSnapshot(): AxonLiveSnapshot;
+	subscribe(listener: () => void): () => void;
+	onPulse(listener: (event: AxonLivePulseEvent) => void): () => void;
+}
+
 export interface AxonMapProps {
 	/** Parsed AxonSpec object or raw YAML / JSON specification string */
 	spec: AxonSpec | string;
@@ -380,4 +502,8 @@ export interface AxonMapProps {
 	onAutoPlayChange?: (paused: boolean) => void;
 	/** Optional URL query/hash stage synchronization (`true` syncs `?stage=<id>` via history.replaceState) */
 	syncUrl?: boolean | AxonStageUrlOptions;
+	/** Optional imperative live controller from `createAxonLive()` for real-time pulses, badges, metrics, and telemetry widgets */
+	live?: AxonLiveSource;
+	/** Configure or toggle the live telemetry widget strip when `live` is attached */
+	liveWidgets?: boolean | AxonLiveWidgetsConfig;
 }
