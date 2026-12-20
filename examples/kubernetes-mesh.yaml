@@ -1,0 +1,284 @@
+title: Kubernetes Service Mesh Rollout
+subtitle: Progressive traffic shifting, outlier failover, and rolling promotion
+nodes:
+  - id: clients
+    title: API Clients
+    subtitle: gRPC + HTTP/3
+    badge: EXTERNAL
+    palette: cobalt
+    x: 0
+    y: 0
+    details: External mobile and B2B API consumers routed over TLS 1.3 into the Kubernetes ingress tier.
+    metrics:
+      Throughput: 18k rps
+      Protocol: gRPC / HTTP3
+  - id: mesh-gw
+    title: Envoy Ingress
+    subtitle: mTLS Gateway
+    badge: L7 MESH
+    palette: ink
+    shape: cluster
+    count: 3
+    x: 1.3
+    y: 0
+    width: 80
+    height: 32
+    details: Weighted virtual-service router enforcing mutual TLS, rate limits, and automated outlier ejection across pod subsets.
+    metrics:
+      mTLS Rotation: 24h SPIFFE
+      Routing Overhead: 1.8ms
+  - id: pods-v1
+    title: Stable v1.4
+    subtitle: 6x Ready Pods
+    badge: PRODUCTION
+    palette: emerald
+    shape: stack
+    count: 3
+    x: 2.65
+    y: -1.0
+    width: 82
+    height: 32
+    details: Battle-tested production Deployment serving baseline requests behind horizontal pod autoscaling.
+    metrics:
+      Replicas: 6 / 6 ready
+      Error Rate: 0.02%
+  - id: pods-canary
+    title: Canary v1.5
+    subtitle: Weighted Slice
+    badge: CANARY
+    palette: vermilion
+    shape: stack
+    count: 3
+    x: 2.65
+    y: 1.05
+    width: 82
+    height: 32
+    details: Progressive canary ReplicaSet evaluated continuously against error-budget and tail-latency gates before full promotion.
+    metrics:
+      Traffic Slice: 15% -> 100%
+      Rollout Policy: Argo Rollouts
+  - id: otel-mesh
+    title: Prometheus
+    subtitle: SLO + Error Rate
+    badge: TELEMETRY
+    palette: prometheus
+    shape: cube
+    x: 4.0
+    y: -1.0
+    width: 80
+    height: 30
+    details: Scrapes Envoy sidecar golden signals every 5s to trigger automated canary promotion or instant circuit-breaker rollback.
+    metrics:
+      Scrape Interval: 5s
+      SLO Gate: 99.9% ok
+  - id: state-db
+    title: Primary DB
+    subtitle: Connection Pool
+    badge: STATEFUL
+    palette: postgres
+    shape: cylinder
+    x: 4.0
+    y: 0.95
+    width: 82
+    height: 32
+    details: Managed PostgreSQL cluster with PgBouncer transaction pooling shared safely across both v1.4 and v1.5 schema-compatible pods.
+    metrics:
+      Pool Saturation: 34%
+      Query p95: 11ms
+zones:
+  - id: k8s-cluster
+    label: Kubernetes Cluster
+    subtitle: us-east-prod · v1.31
+    nodes: [mesh-gw, pods-v1, pods-canary, otel-mesh, state-db]
+    palette: ink
+    shape: plate
+    borderStyle: dashed
+    padding: 0.6
+  - id: istio-mesh
+    label: Service Mesh
+    subtitle: Istio Ambient mTLS
+    nodes: [mesh-gw, pods-v1, pods-canary]
+    palette: plum
+    shape: organic
+    borderStyle: solid
+    padding: 0.35
+pipes:
+  - id: clients-gw
+    from: clients
+    to: mesh-gw
+    label: HTTPS / gRPC
+    kind: flow
+  - id: gw-v1
+    from: mesh-gw
+    to: pods-v1
+    label: Stable Route
+    kind: flow
+    color: "#146C3E"
+  - id: gw-canary
+    from: mesh-gw
+    to: pods-canary
+    label: Canary Slice
+    kind: flow
+    color: "#FE5226"
+  - id: canary-failover
+    from: pods-canary
+    to: mesh-gw
+    label: Circuit Trip
+    kind: redirect
+    transport: udp
+    packetIntervalMs: 2000
+    packetDurationMs: 900
+    packetCount: 2
+    packetJitter: 0.35
+    color: "#C8281D"
+  - id: v1-db
+    from: pods-v1
+    to: state-db
+    label: SQL Pool
+    kind: sync
+    color: "#4B7FA8"
+  - id: canary-db
+    from: pods-canary
+    to: state-db
+    label: Canary SQL
+    kind: sync
+    color: "#4B7FA8"
+  - id: v1-otel
+    from: pods-v1
+    to: otel-mesh
+    label: SLO Probe
+    kind: sync
+    transport: udp
+    packetIntervalMs: 2300
+    packetDurationMs: 950
+    packetCount: 1
+    packetJitter: 0.3
+    color: "#E6522C"
+  - id: canary-otel
+    from: pods-canary
+    to: otel-mesh
+    label: Error Budget
+    kind: redirect
+    transport: udp
+    packetIntervalMs: 1900
+    packetDurationMs: 900
+    packetCount: 2
+    packetJitter: 0.35
+    color: "#FE5226"
+stages:
+  - id: steady-v1
+    label: 01 Baseline v1.4
+    headline: Stable v1.4 ReplicaSet serves 100% of production mesh traffic
+    summary: Envoy Ingress terminates external TLS and routes all requests via mTLS to healthy v1.4 pods while Canary v1.5 waits warm on standby.
+    activeNodes:
+      - clients
+      - mesh-gw
+      - pods-v1
+      - otel-mesh
+      - state-db
+    standbyNodes:
+      - pods-canary
+    activePipes:
+      - clients-gw
+      - gw-v1
+      - v1-db
+      - v1-otel
+    callout: Warm standby pods keep container images pre-pulled for sub-second canary activation.
+    metrics:
+      - label: Error Rate
+        value: 0.02%
+        tone: good
+      - label: Latency p99
+        value: 38ms
+        tone: good
+      - label: Canary Share
+        value: 0%
+        tone: neutral
+  - id: canary-rollout
+    label: 02 Canary 15%
+    headline: Envoy shifts 15% weighted traffic to Canary v1.5 with live SLO probing
+    summary: Service Mesh splits 15% of live requests to Canary v1.5 while Prometheus monitors error budgets and tail latency across both subsets.
+    activeNodes:
+      - clients
+      - mesh-gw
+      - pods-v1
+      - pods-canary
+      - otel-mesh
+      - state-db
+    activePipes:
+      - clients-gw
+      - gw-v1
+      - gw-canary
+      - v1-db
+      - canary-db
+      - v1-otel
+      - canary-otel
+    callout: Shadow metrics compare v1.5 against v1.4 in real time without duplicating database infrastructure.
+    metrics:
+      - label: Error Rate
+        value: 0.04%
+        tone: good
+      - label: Latency p99
+        value: 41ms
+        tone: good
+      - label: Canary Share
+        value: 15%
+        tone: neutral
+  - id: canary-failover
+    label: 03 Auto Failover
+    headline: Elevated 5xx error budget triggers automatic circuit-breaker failover
+    summary: Prometheus flags a regression on Canary v1.5; Envoy outlier detection trips the circuit breaker and drains traffic back to Stable v1.4 automatically.
+    activeNodes:
+      - clients
+      - mesh-gw
+      - pods-v1
+      - otel-mesh
+      - state-db
+    dangerNodes:
+      - pods-canary
+    activePipes:
+      - clients-gw
+      - gw-v1
+      - v1-db
+      - v1-otel
+      - canary-failover
+      - canary-otel
+    callout: Automated outlier ejection isolates faulty v1.5 pods in 1.4s with zero dropped customer requests.
+    metrics:
+      - label: Canary 5xx
+        value: 3.8%
+        tone: warn
+      - label: Failover Time
+        value: 1.4s
+        tone: good
+      - label: User Impact
+        value: 0%
+        tone: good
+  - id: promoted-v15
+    label: 04 Rolling v1.5
+    headline: Patched v1.5 completes rolling promotion and drains legacy v1.4
+    summary: Once patched, v1.5 passes every SLO gate from 15% to 100% and legacy v1.4 pods gracefully terminate and decommission from the cluster.
+    activeNodes:
+      - clients
+      - mesh-gw
+      - pods-canary
+      - otel-mesh
+      - state-db
+    destroyedNodes:
+      - pods-v1
+    activePipes:
+      - clients-gw
+      - gw-canary
+      - canary-db
+      - canary-otel
+    callout: Zero-downtime rolling promotion completed with full mTLS continuity and steady 36ms p99 latency.
+    metrics:
+      - label: Error Rate
+        value: 0.01%
+        tone: good
+      - label: Latency p99
+        value: 36ms
+        tone: good
+      - label: Canary Share
+        value: 100%
+        tone: good

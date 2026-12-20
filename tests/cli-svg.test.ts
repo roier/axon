@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
 	HEADLESS_MIGRATION_YAML,
+	KUBERNETES_MESH_YAML,
 	defineAxonSpec,
 	renderStaticSvg,
 } from "../src/index.js";
@@ -112,6 +113,21 @@ describe("Static SVG exporter (renderStaticSvg & bin/axon.mjs CLI)", () => {
 		expect(printSvg).toContain("--axon-paper: #FFFFFF");
 		expect(printSvg).toContain("grayscale(1)");
 		expect(printSvg).toContain('data-stage="strangler-cutover"');
+
+		const k8sFailoverSvg = renderStaticSvg(KUBERNETES_MESH_YAML, {
+			stage: "canary-failover",
+			theme: "dark",
+		});
+		expect(k8sFailoverSvg).toContain('data-stage="canary-failover"');
+		expect(k8sFailoverSvg).toContain("Kubernetes Cluster");
+		expect(k8sFailoverSvg).toContain("Service Mesh");
+		expect(k8sFailoverSvg).toContain('data-status="danger" data-node-id="pods-canary"');
+
+		const k8sPromotedSvg = renderStaticSvg(KUBERNETES_MESH_YAML, {
+			stage: "promoted-v15",
+		});
+		expect(k8sPromotedSvg).toContain('data-stage="promoted-v15"');
+		expect(k8sPromotedSvg).toContain("DECOMMISSIONED");
 	});
 
 	it("runs bin/axon.mjs CLI end-to-end against examples/headless-migration.yaml", () => {

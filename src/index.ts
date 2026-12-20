@@ -78,9 +78,11 @@ export {
 	EDGE_CACHING_YAML,
 	EVENT_CHECKOUT_JSON,
 	HEADLESS_MIGRATION_YAML,
+	KUBERNETES_MESH_YAML,
 	edgeCachingSpec,
 	eventCheckoutSpec,
 	headlessMigrationSpec,
+	kubernetesMeshSpec,
 	type AxonExampleEntry,
 } from "./examples.js";
 export {

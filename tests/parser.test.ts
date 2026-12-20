@@ -5,6 +5,8 @@ import {
 	EDGE_CACHING_YAML,
 	EVENT_CHECKOUT_JSON,
 	HEADLESS_MIGRATION_YAML,
+	KUBERNETES_MESH_YAML,
+	kubernetesMeshSpec,
 	parseAxonSpec,
 } from "../src/index.js";
 
@@ -20,9 +22,14 @@ describe("parseAxonSpec", () => {
 			resolve(examplesDir, "edge-caching.yaml"),
 			"utf8",
 		);
+		const k8sDisk = readFileSync(
+			resolve(examplesDir, "kubernetes-mesh.yaml"),
+			"utf8",
+		);
 
 		expect(migrationDisk).toBe(HEADLESS_MIGRATION_YAML);
 		expect(cachingDisk).toBe(EDGE_CACHING_YAML);
+		expect(k8sDisk).toBe(KUBERNETES_MESH_YAML);
 
 		const migration = parseAxonSpec(migrationDisk);
 		expect(migration.error).toBeUndefined();
@@ -34,6 +41,20 @@ describe("parseAxonSpec", () => {
 		expect(caching.error).toBeUndefined();
 		expect(caching.spec?.title).toBe("Multi-Region Edge Caching");
 		expect(caching.spec?.stages).toHaveLength(3);
+
+		const k8s = parseAxonSpec(k8sDisk);
+		expect(k8s.error).toBeUndefined();
+		expect(k8s.spec?.title).toBe("Kubernetes Service Mesh Rollout");
+		expect(k8s.spec?.nodes).toHaveLength(6);
+		expect(k8s.spec?.zones).toHaveLength(2);
+		expect(k8s.spec?.pipes).toHaveLength(8);
+		expect(k8s.spec?.stages).toHaveLength(4);
+		expect(kubernetesMeshSpec.stages.map((s) => s.id)).toEqual([
+			"steady-v1",
+			"canary-rollout",
+			"canary-failover",
+			"promoted-v15",
+		]);
 	});
 
 	it("parses built-in JSON example and matches disk file byte-for-byte", () => {

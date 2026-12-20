@@ -7,11 +7,13 @@ import {
 	EDGE_CACHING_YAML,
 	EVENT_CHECKOUT_JSON,
 	HEADLESS_MIGRATION_YAML,
+	KUBERNETES_MESH_YAML,
 	defineAxonSpec,
 } from "../src/index.js";
 
 describe("AxonMap React SSR rendering", () => {
-	it("renders all 3 built-in example specs cleanly via renderToStaticMarkup", () => {
+	it("renders all 4 built-in example specs cleanly via renderToStaticMarkup", () => {
+		expect(AXON_EXAMPLES).toHaveLength(4);
 		for (const example of AXON_EXAMPLES) {
 			const html = renderToStaticMarkup(
 				createElement(AxonMap, { spec: example.spec }),
@@ -63,6 +65,27 @@ describe("AxonMap React SSR rendering", () => {
 		);
 		expect(jsonHtml).toContain("Durable event queue decouples");
 		expect(jsonHtml).toContain("02 / 03");
+
+		const k8sFailoverHtml = renderToStaticMarkup(
+			createElement(AxonMap, {
+				spec: KUBERNETES_MESH_YAML,
+				initialStage: "canary-failover",
+			}),
+		);
+		expect(k8sFailoverHtml).toContain("Elevated 5xx error budget triggers");
+		expect(k8sFailoverHtml).toContain('data-status="danger" data-node-id="pods-canary"');
+		expect(k8sFailoverHtml).toContain("Kubernetes Cluster");
+		expect(k8sFailoverHtml).toContain("Service Mesh");
+		expect(k8sFailoverHtml).toContain("03 / 04");
+
+		const k8sPromotedHtml = renderToStaticMarkup(
+			createElement(AxonMap, {
+				spec: KUBERNETES_MESH_YAML,
+				initialStage: "promoted-v15",
+			}),
+		);
+		expect(k8sPromotedHtml).toContain('data-status="destroyed" data-node-id="pods-v1"');
+		expect(k8sPromotedHtml).toContain("04 / 04");
 	});
 
 	it("renders danger, standby, and active node statuses accurately", () => {

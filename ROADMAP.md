@@ -25,7 +25,7 @@ Planned milestones and incremental improvements for **[@roier/axon](https://gith
 
 ## Examples & Integration Guides
 
-- [ ] **Kubernetes & Service Mesh example (`examples/kubernetes-mesh.yaml`)** — Add a multi-stage rolling deployment and canary failover architecture diagram exported from `src/examples.ts` with parser & render tests.
+- [x] **Kubernetes & Service Mesh example (`examples/kubernetes-mesh.yaml`)** — Add a multi-stage rolling deployment and canary failover architecture diagram exported from `src/examples.ts` with parser & render tests.
 - [ ] **Event-Driven Payments & Saga example (`examples/event-payments.yaml`)** — Add an idempotent ledger, webhook fan-out, and DLQ replay architecture diagram with realistic stage KPIs.
 - [ ] **Multi-Region CDN & Origin Failover example (`examples/multi-region-cdn.yaml`)** — Add an active-active geo-routing, origin shield, and regional failover architecture diagram.
 - [ ] **Framework & docs integration guides (`guides/nextjs.md`, `guides/astro.md`, `guides/mdx-docs.md`)** — Document SSR setup in Next.js, Astro, and MDX documentation sites, plus pairing `onSoundEvent` with `@roier/tono`.

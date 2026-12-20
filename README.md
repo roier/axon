@@ -788,11 +788,12 @@ Axon also ships 20 curated Risograph brand palettes that can be used directly in
 
 ### Built-In Examples
 
-All 3 examples live in [`examples/`](./examples) and are exported from `@roier/axon`:
+All 4 examples live in [`examples/`](./examples) and are exported from `@roier/axon`:
 
 1. [`examples/headless-migration.yaml`](./examples/headless-migration.yaml) — 4-stage strangler-fig migration (`HEADLESS_MIGRATION_YAML` / `headlessMigrationSpec`)
 2. [`examples/edge-caching.yaml`](./examples/edge-caching.yaml) — 3-stage multi-region L1/L2 caching (`EDGE_CACHING_YAML` / `edgeCachingSpec`)
 3. [`examples/event-checkout.json`](./examples/event-checkout.json) — 3-stage event-driven checkout & DLQ replay (`EVENT_CHECKOUT_JSON` / `eventCheckoutSpec`)
+4. [`examples/kubernetes-mesh.yaml`](./examples/kubernetes-mesh.yaml) — 4-stage Kubernetes service mesh rolling deployment & canary failover (`KUBERNETES_MESH_YAML` / `kubernetesMeshSpec`)
 
 ---
 

@@ -4,6 +4,15 @@ All notable changes to **@roier/axon** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.11.0] — 2026-12-20
+
+### Added
+- **Kubernetes & Service Mesh Canary Rollout Example (`examples/kubernetes-mesh.yaml`, `KUBERNETES_MESH_YAML`, `kubernetesMeshSpec`)**:
+  - Added a 4-stage Kubernetes + Istio service mesh architecture example (`01 Baseline v1.4`, `02 Canary 15%`, `03 Auto Failover`, `04 Rolling v1.5`) modeling weighted Envoy traffic shifting, Prometheus SLO probing, automatic circuit-breaker outlier failover, and zero-downtime v1.4 pod decommissioning.
+  - Showcases nested `Kubernetes Cluster` (`plate`) and `Service Mesh` (`organic`) zone plates, `cluster`/`stack`/`cylinder`/`cube` shapes, `prometheus` and `postgres` brand palettes, `udp` telemetry pulses, `dangerNodes`, and `destroyedNodes`.
+  - Exported `KUBERNETES_MESH_YAML` and `kubernetesMeshSpec` from `src/examples.ts` and `src/index.ts`, appended to `AXON_EXAMPLES`, and documented in `README.md`.
+  - Expanded parser, JSON Schema Draft 2020-12 validation, geometry collision-free label placement, React SSR, and static SVG CLI tests.
+
 ## [1.10.0] — 2026-12-16
 
 ### Added
