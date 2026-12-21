@@ -15,11 +15,14 @@ import {
 	type PipeLabelPlacement,
 	type PipeRouteGeometry,
 	type PrismGeometry,
+	buildRingTrafficPaths,
 	computePipeRoute,
 	computePrismGeometry,
 	computeShapeMetrics,
+	estimateRingLabelSize,
 	getTopFaceTitleY,
 	resolvePipeLabelPlacements,
+	resolveRingGeometries,
 	resolveZonePlates,
 	samplePipeRoute,
 	sortNodesIsometric,
@@ -35,6 +38,8 @@ import {
 	buildIsoBoxPaths,
 	computeStableViewBox,
 	formatNodeAnnouncement,
+	formatRingAnnouncement,
+	formatRingStatusLabel,
 	formatStageAnnouncement,
 	getClusterSubCubeLayout,
 	getNodeStatus,
@@ -46,6 +51,8 @@ import {
 	isoDiamondPoint,
 	resolveEffectivePalette,
 	resolvePipeColor,
+	resolveRingColors,
+	resolveRingStageState,
 	resolveShadowFlood,
 	resolveStageIndex,
 	resolveZoneColors,
@@ -2378,6 +2385,8 @@ function AxonMapCanvas({
 
 	const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
 	const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+	const [hoveredRingId, setHoveredRingId] = useState<string | null>(null);
+	const [selectedRingId, setSelectedRingId] = useState<string | null>(null);
 	const [zoom, setZoom] = useState<number>(1);
 	const [pan, setPan] = useState<IsoPoint>({ x: 0, y: 0 });
 	const [isDragging, setIsDragging] = useState<boolean>(false);
@@ -2474,9 +2483,17 @@ function AxonMapCanvas({
 		[allPrisms, prismMap, spec.zones],
 	);
 
-	const zoneLabelObstacles = useMemo<AxonRect[]>(
-		() => zonePlates.map((plate) => plate.labelPlacement.rect),
-		[zonePlates],
+	const ringGeoms = useMemo(
+		() => resolveRingGeometries(spec.rings, allPrisms, spec.stages),
+		[allPrisms, spec.rings, spec.stages],
+	);
+
+	const floorLabelObstacles = useMemo<AxonRect[]>(
+		() => [
+			...zonePlates.map((plate) => plate.labelPlacement.rect),
+			...ringGeoms.map((ring) => ring.labelPlacement.rect),
+		],
+		[ringGeoms, zonePlates],
 	);
 
 	const pipeLabelPlacements = useMemo(() => {
@@ -2487,7 +2504,7 @@ function AxonMapCanvas({
 			activePipes,
 			pipeRoutes,
 			obstacles,
-			zoneLabelObstacles,
+			floorLabelObstacles,
 		);
 		if (inactivePipes.length === 0) return activePlacements;
 
@@ -2495,7 +2512,7 @@ function AxonMapCanvas({
 			inactivePipes,
 			pipeRoutes,
 			allPrisms,
-			zoneLabelObstacles,
+			floorLabelObstacles,
 		);
 		const combined = new Map<string, PipeLabelPlacement>(activePlacements);
 		for (const [id, placement] of inactivePlacements) {
@@ -2505,10 +2522,10 @@ function AxonMapCanvas({
 	}, [
 		activePipeSet,
 		allPrisms,
+		floorLabelObstacles,
 		pipeRoutes,
 		spec.pipes,
 		visiblePrisms,
-		zoneLabelObstacles,
 	]);
 
 	// Compute stable viewBox across all stages, accounting for redirect arcs and labels
@@ -2590,12 +2607,13 @@ function AxonMapCanvas({
 		return () => el.removeEventListener("wheel", handleWheel);
 	}, [clampPan, emitSound, interactive, onNodeSelect]);
 
-	// Escape clears focused node and resets view
+	// Escape clears focused node/ring and resets view
 	useEffect(() => {
-		if (!interactive || !selectedNodeId) return;
+		if (!interactive || (!selectedNodeId && !selectedRingId)) return;
 		const handleKeyDown = (e: KeyboardEvent) => {
 			if (e.key === "Escape") {
 				setSelectedNodeId(null);
+				setSelectedRingId(null);
 				setZoom(1);
 				setPan({ x: 0, y: 0 });
 				onNodeSelect?.(null);
@@ -2604,7 +2622,7 @@ function AxonMapCanvas({
 		};
 		window.addEventListener("keydown", handleKeyDown);
 		return () => window.removeEventListener("keydown", handleKeyDown);
-	}, [emitSound, interactive, onNodeSelect, selectedNodeId]);
+	}, [emitSound, interactive, onNodeSelect, selectedNodeId, selectedRingId]);
 
 	const selectStage = useCallback(
 		(nextIndex: number, viaNavButton = false) => {
@@ -2616,6 +2634,8 @@ function AxonMapCanvas({
 			}
 			setSelectedNodeId(null);
 			setHoveredNodeId(null);
+			setSelectedRingId(null);
+			setHoveredRingId(null);
 			setZoom(1);
 			setPan({ x: 0, y: 0 });
 			onNodeSelect?.(null);
@@ -2642,6 +2662,8 @@ function AxonMapCanvas({
 			prevStageIdRef.current = currentStage.id;
 			prevSpecRef.current = spec;
 			setHoveredNodeId(null);
+			setHoveredRingId(null);
+			setSelectedRingId(null);
 			setZoom(1);
 			setPan({ x: 0, y: 0 });
 			setSelectedNodeId((prev) => {
@@ -2735,7 +2757,8 @@ function AxonMapCanvas({
 			!autoPlayMs ||
 			isWalkthroughPaused ||
 			isViewportHovered ||
-			selectedNodeId !== null
+			selectedNodeId !== null ||
+			selectedRingId !== null
 		) {
 			return undefined;
 		}
@@ -2762,6 +2785,7 @@ function AxonMapCanvas({
 		onAutoPlayChange,
 		selectStage,
 		selectedNodeId,
+		selectedRingId,
 		spec.stages.length,
 		stageIndex,
 	]);
@@ -2825,6 +2849,7 @@ function AxonMapCanvas({
 	const handleNodeSelect = useCallback(
 		(prism: PrismGeometry) => {
 			if (dragRef.current.moved) return;
+			setSelectedRingId(null);
 			if (selectedNodeId === prism.node.id) {
 				emitSound("zoom-out");
 				setSelectedNodeId(null);
@@ -2847,6 +2872,36 @@ function AxonMapCanvas({
 			}
 		},
 		[clampPan, emitSound, onNodeSelect, selectedNodeId, vbCenterX, vbCenterY],
+	);
+
+	const handleRingHover = useCallback(
+		(ringId: string | null) => {
+			setHoveredRingId((prev) => {
+				if (ringId !== null && ringId !== prev) {
+					emitSound("hover-tick");
+				}
+				return ringId;
+			});
+		},
+		[emitSound],
+	);
+
+	const handleRingSelect = useCallback(
+		(ringId: string) => {
+			if (dragRef.current.moved) return;
+			if (selectedNodeId !== null) {
+				setSelectedNodeId(null);
+				onNodeSelect?.(null);
+			}
+			if (selectedRingId === ringId) {
+				emitSound("zoom-out");
+				setSelectedRingId(null);
+			} else {
+				emitSound("switch");
+				setSelectedRingId(ringId);
+			}
+		},
+		[emitSound, onNodeSelect, selectedNodeId, selectedRingId],
 	);
 
 	const handleZoomIn = () => {
@@ -2872,9 +2927,18 @@ function AxonMapCanvas({
 	};
 
 	const handleZoomReset = () => {
-		if (zoom === 1 && pan.x === 0 && pan.y === 0 && !selectedNodeId) return;
+		if (
+			zoom === 1 &&
+			pan.x === 0 &&
+			pan.y === 0 &&
+			!selectedNodeId &&
+			!selectedRingId
+		) {
+			return;
+		}
 		emitSound("zoom-out");
 		setSelectedNodeId(null);
+		setSelectedRingId(null);
 		setZoom(1);
 		setPan({ x: 0, y: 0 });
 		onNodeSelect?.(null);
@@ -2945,18 +3009,53 @@ function AxonMapCanvas({
 		if (isDragging) setIsDragging(false);
 	};
 
-	// Hover / Selection Spotlight adjacency set
-	const spotlightNodeId = hoveredNodeId ?? selectedNodeId;
+	// Hover / Selection Spotlight adjacency set (supports both prism nodes and deployment rings)
+	const spotlightNodeId =
+		hoveredNodeId ?? (hoveredRingId === null ? selectedNodeId : null);
+	const spotlightRingId =
+		hoveredNodeId === null
+			? (hoveredRingId ?? (selectedNodeId === null ? selectedRingId : null))
+			: null;
+
+	const ringLookup = useMemo(() => {
+		const map = new Map<string, (typeof ringGeoms)[number]["ring"]>();
+		for (const rg of ringGeoms) map.set(rg.ring.id, rg.ring);
+		return map;
+	}, [ringGeoms]);
+
+	const inspectedRing = spotlightRingId
+		? (ringLookup.get(spotlightRingId) ?? null)
+		: null;
+
+	const inspectedRingState = inspectedRing
+		? resolveRingStageState(inspectedRing, currentStage)
+		: null;
+
+	const inspectedRingColors =
+		inspectedRing && inspectedRingState
+			? resolveRingColors(
+					inspectedRing,
+					inspectedRingState,
+					spec.palettes,
+					resolvedTheme.name,
+				)
+			: null;
+
 	const connectedNodeIds = useMemo(() => {
-		if (!spotlightNodeId) return null;
-		const set = new Set<string>([spotlightNodeId]);
-		for (const pipe of spec.pipes) {
-			if (!activePipeSet.has(pipe.id)) continue;
-			if (pipe.from === spotlightNodeId) set.add(pipe.to);
-			if (pipe.to === spotlightNodeId) set.add(pipe.from);
+		if (spotlightNodeId) {
+			const set = new Set<string>([spotlightNodeId]);
+			for (const pipe of spec.pipes) {
+				if (!activePipeSet.has(pipe.id)) continue;
+				if (pipe.from === spotlightNodeId) set.add(pipe.to);
+				if (pipe.to === spotlightNodeId) set.add(pipe.from);
+			}
+			return set;
 		}
-		return set;
-	}, [activePipeSet, spec.pipes, spotlightNodeId]);
+		if (inspectedRing?.nodes && inspectedRing.nodes.length > 0) {
+			return new Set<string>(inspectedRing.nodes);
+		}
+		return null;
+	}, [activePipeSet, inspectedRing, spec.pipes, spotlightNodeId]);
 
 	const inspectedNode = spotlightNodeId
 		? (nodeMap.get(spotlightNodeId) ?? null)
@@ -2971,7 +3070,7 @@ function AxonMapCanvas({
 			? resolveEffectivePalette(inspectedNode, inspectedStatus, spec.palettes)
 			: null;
 
-	// Live region announcement for screen readers (stage changes + focused/pinned node details)
+	// Live region announcement for screen readers (stage changes + focused/pinned node or ring details)
 	const liveAnnouncement = useMemo(() => {
 		if (inspectedNode && inspectedStatus) {
 			return formatNodeAnnouncement(
@@ -2980,12 +3079,22 @@ function AxonMapCanvas({
 				selectedNodeId === inspectedNode.id,
 			);
 		}
+		if (inspectedRing && inspectedRingState) {
+			return formatRingAnnouncement(
+				inspectedRing,
+				inspectedRingState,
+				selectedRingId === inspectedRing.id,
+			);
+		}
 		return formatStageAnnouncement(currentStage, stageIndex, spec.stages.length);
 	}, [
 		currentStage,
 		inspectedNode,
+		inspectedRing,
+		inspectedRingState,
 		inspectedStatus,
 		selectedNodeId,
+		selectedRingId,
 		spec.stages.length,
 		stageIndex,
 	]);
@@ -3007,7 +3116,7 @@ function AxonMapCanvas({
 		const ro = new ResizeObserver(measure);
 		ro.observe(inner);
 		return () => ro.disconnect();
-	}, [interactive, inspectedNode?.id, selectedNodeId]);
+	}, [interactive, inspectedNode?.id, inspectedRing?.id, selectedNodeId, selectedRingId]);
 
 	const stageTone = getStageTone(currentStage);
 
@@ -3302,6 +3411,17 @@ function AxonMapCanvas({
 		});
 	};
 
+	const isPipeDimmedForSpotlight = (pipe: AxonPipe, isActive: boolean) => {
+		if (!isActive) return false;
+		if (spotlightNodeId !== null) {
+			return pipe.from !== spotlightNodeId && pipe.to !== spotlightNodeId;
+		}
+		if (connectedNodeIds !== null) {
+			return !connectedNodeIds.has(pipe.from) && !connectedNodeIds.has(pipe.to);
+		}
+		return false;
+	};
+
 	const renderPipe = (pipe: AxonPipe) => {
 		// Overhead curved arcs (redirect + UDP/packet) render in foreground .axon-packets-layer (topCenter -> topCenter)
 		if (isOverheadArcPipe(pipe)) return null;
@@ -3311,11 +3431,7 @@ function AxonMapCanvas({
 		if (!fromPrism || !route) return null;
 
 		const isActive = activePipeSet.has(pipe.id);
-		const isDimmed =
-			isActive &&
-			spotlightNodeId !== null &&
-			pipe.from !== spotlightNodeId &&
-			pipe.to !== spotlightNodeId;
+		const isDimmed = isPipeDimmedForSpotlight(pipe, isActive);
 
 		const fromPalette = resolvePalette(fromPrism.node.palette, spec.palettes);
 		const strokeColor = resolvePipeColor(pipe, fromPalette, resolvedTheme.name);
@@ -3360,11 +3476,7 @@ function AxonMapCanvas({
 
 		const isPacket = isPacketTransport(pipe.transport);
 		const isActive = activePipeSet.has(pipe.id);
-		const isDimmed =
-			isActive &&
-			spotlightNodeId !== null &&
-			pipe.from !== spotlightNodeId &&
-			pipe.to !== spotlightNodeId;
+		const isDimmed = isPipeDimmedForSpotlight(pipe, isActive);
 
 		const fromPalette = resolvePalette(fromPrism.node.palette, spec.palettes);
 		const strokeColor = resolvePipeColor(pipe, fromPalette, resolvedTheme.name);
@@ -3462,11 +3574,7 @@ function AxonMapCanvas({
 		if (!startIsFront && !endIsFront) return null;
 
 		const isActive = activePipeSet.has(pipe.id);
-		const isDimmed =
-			isActive &&
-			spotlightNodeId !== null &&
-			pipe.from !== spotlightNodeId &&
-			pipe.to !== spotlightNodeId;
+		const isDimmed = isPipeDimmedForSpotlight(pipe, isActive);
 
 		const fromPalette = resolvePalette(fromPrism.node.palette, spec.palettes);
 		const strokeColor = resolvePipeColor(pipe, fromPalette, resolvedTheme.name);
@@ -3585,11 +3693,7 @@ function AxonMapCanvas({
 		if (!fromPrism || !placement) return null;
 
 		const isActive = activePipeSet.has(pipe.id);
-		const isDimmed =
-			isActive &&
-			spotlightNodeId !== null &&
-			pipe.from !== spotlightNodeId &&
-			pipe.to !== spotlightNodeId;
+		const isDimmed = isPipeDimmedForSpotlight(pipe, isActive);
 
 		const fromPalette = resolvePalette(fromPrism.node.palette, spec.palettes);
 		const strokeColor = resolvePipeColor(pipe, fromPalette, resolvedTheme.name);
@@ -4000,6 +4104,340 @@ function AxonMapCanvas({
 								mask={`url(#${gridMaskId})`}
 							/>
 
+							{/* Concentric isometric deployment rings rendered on floor layer (largest -> smallest, beneath pipes & prisms) */}
+							{ringGeoms.length > 0 ? (
+								<g className="axon-rings-layer">
+									{ringGeoms.map((rg) => {
+										const ringState = resolveRingStageState(
+											rg.ring,
+											currentStage,
+										);
+										const colors = resolveRingColors(
+											rg.ring,
+											ringState,
+											spec.palettes,
+											resolvedTheme.name,
+										);
+										const traffic = buildRingTrafficPaths(
+											rg.center,
+											rg.rx,
+											rg.ry,
+											ringState.trafficPercent ?? 0,
+											rg.innerRx,
+											rg.innerRy,
+										);
+										const isHighlighted = spotlightRingId === rg.ring.id;
+										const isDimmed =
+											(spotlightRingId !== null &&
+												spotlightRingId !== rg.ring.id) ||
+											(spotlightNodeId !== null &&
+												Boolean(rg.ring.nodes?.length) &&
+												!rg.ring.nodes?.includes(spotlightNodeId));
+										const isMuted =
+											ringState.status === "gated" ||
+											ringState.status === "standby";
+										const isPulsing =
+											resolvedAnimation.enabled &&
+											(ringState.status === "canary" ||
+												ringState.status === "promoting");
+										const isRollbackPulse =
+											resolvedAnimation.enabled &&
+											(ringState.status === "rollback" ||
+												ringState.status === "danger");
+
+										const explicitBorder = rg.ring.borderStyle;
+										const dashArray =
+											explicitBorder === "solid"
+												? undefined
+												: explicitBorder === "dotted"
+													? "2.5 4.5"
+													: explicitBorder === "dashed"
+														? "7 5"
+														: ringState.status === "active"
+															? undefined
+															: ringState.status === "rollback" ||
+																  ringState.status === "danger"
+																? "8 4"
+																: "6 5";
+
+										const pill = estimateRingLabelSize(
+											rg.ring.label,
+											ringState.badgeText,
+										);
+										const labelCenterX =
+											-pill.width / 2 + 3 + pill.labelWidth / 2;
+										const badgeRectX = pill.width / 2 - 3 - pill.badgeWidth;
+										const badgeCenterX = badgeRectX + pill.badgeWidth / 2;
+
+										const ringClass = [
+											"axon-ring-group",
+											interactive ? "axon-ring-interactive" : "",
+											isMuted ? "axon-ring--muted" : "",
+											isHighlighted ? "axon-ring--highlighted" : "",
+											isDimmed ? "axon-ring--dimmed" : "",
+										]
+											.filter(Boolean)
+											.join(" ");
+
+										const ringAriaLabel = `${rg.ring.label} — ${formatRingStatusLabel(ringState.status)}${ringState.trafficPercent !== undefined ? `, ${Math.round(ringState.trafficPercent)}% traffic` : ""}`;
+
+										return (
+											<g
+												key={rg.ring.id}
+												className={ringClass}
+												data-ring-id={rg.ring.id}
+												data-ring-status={ringState.status}
+												data-ring-traffic={
+													ringState.trafficPercent !== undefined
+														? String(Math.round(ringState.trafficPercent))
+														: undefined
+												}
+												data-highlighted={isHighlighted ? "true" : "false"}
+												data-dimmed={isDimmed ? "true" : "false"}
+												role={interactive ? "button" : undefined}
+												tabIndex={interactive ? 0 : undefined}
+												aria-label={interactive ? ringAriaLabel : undefined}
+												aria-pressed={
+													interactive
+														? selectedRingId === rg.ring.id
+														: undefined
+												}
+												onMouseEnter={
+													interactive
+														? () => handleRingHover(rg.ring.id)
+														: undefined
+												}
+												onMouseLeave={
+													interactive ? () => handleRingHover(null) : undefined
+												}
+												onFocus={
+													interactive
+														? () => handleRingHover(rg.ring.id)
+														: undefined
+												}
+												onBlur={
+													interactive ? () => handleRingHover(null) : undefined
+												}
+												onClick={
+													interactive
+														? (e) => {
+																e.stopPropagation();
+																handleRingSelect(rg.ring.id);
+															}
+														: undefined
+												}
+												onKeyDown={
+													interactive
+														? (e) => {
+																if (e.key === "Enter" || e.key === " ") {
+																	e.preventDefault();
+																	handleRingSelect(rg.ring.id);
+																}
+															}
+														: undefined
+												}
+											>
+												{/* Annular floor band (fill-rule="evenodd" keeps concentric fills crisp) */}
+												<path
+													className="axon-ring-band"
+													d={rg.bandPath}
+													fill={colors.bandFill}
+													fillOpacity={
+														isHighlighted
+															? Math.min(0.24, colors.bandOpacity + 0.06)
+															: colors.bandOpacity
+													}
+													fillRule="evenodd"
+													stroke="none"
+												/>
+
+												{/* Tinted directional traffic-split sector wedge */}
+												{traffic.wedgePath ? (
+													<path
+														className="axon-ring-wedge"
+														d={traffic.wedgePath}
+														fill={colors.wedgeFill}
+														fillOpacity={
+															isHighlighted
+																? Math.min(0.32, colors.wedgeOpacity + 0.06)
+																: colors.wedgeOpacity
+														}
+														fillRule="evenodd"
+														stroke="none"
+														pointerEvents="none"
+													/>
+												) : null}
+
+												{/* Subtle inner boundary guide for annular rings */}
+												{rg.innerRimPath ? (
+													<path
+														className="axon-ring-inner-rim"
+														d={rg.innerRimPath}
+														fill="none"
+														stroke={colors.rimStroke}
+														strokeWidth={1}
+														strokeOpacity={0.3}
+														strokeDasharray="3 5"
+														pointerEvents="none"
+													/>
+												) : null}
+
+												{/* Expanding sonar pulse (canary/promoting) or cutback pulse (rollback/danger) */}
+												{isPulsing || isRollbackPulse ? (
+													<ellipse
+														className={
+															isRollbackPulse
+																? "axon-ring-sonar axon-ring-sonar--rollback"
+																: "axon-ring-sonar"
+														}
+														cx={rg.center.x}
+														cy={rg.center.y}
+														rx={rg.rx}
+														ry={rg.ry}
+														fill="none"
+														stroke={colors.sonarStroke}
+														strokeWidth={2.1}
+														pointerEvents="none"
+													/>
+												) : null}
+
+												{/* Base outer isometric rim */}
+												<path
+													className="axon-ring-rim"
+													d={rg.outerRimPath}
+													fill="none"
+													stroke={colors.rimStroke}
+													strokeWidth={isHighlighted ? 2.2 : 1.5}
+													strokeOpacity={isMuted ? 0.58 : 0.78}
+													strokeDasharray={dashArray}
+												/>
+
+												{/* Traffic-split progress rim arc + subtle glow */}
+												{traffic.arcPath ? (
+													<>
+														<path
+															className="axon-ring-arc-glow"
+															d={traffic.arcPath}
+															fill="none"
+															stroke={colors.arcStroke}
+															strokeWidth={6}
+															strokeOpacity={isMuted ? 0.12 : 0.24}
+															strokeLinecap="round"
+															pointerEvents="none"
+														/>
+														<path
+															className="axon-ring-arc"
+															d={traffic.arcPath}
+															fill="none"
+															stroke={colors.arcStroke}
+															strokeWidth={isHighlighted ? 3.5 : 2.9}
+															strokeLinecap="round"
+															pointerEvents="none"
+														/>
+														{traffic.endPoint ? (
+															<g
+																className="axon-ring-arc-tip"
+																pointerEvents="none"
+																aria-hidden="true"
+															>
+																<circle
+																	cx={traffic.endPoint.x}
+																	cy={traffic.endPoint.y}
+																	r={4.2}
+																	fill={colors.pillBg}
+																	stroke={colors.arcStroke}
+																	strokeWidth={1.9}
+																/>
+																<circle
+																	cx={traffic.endPoint.x}
+																	cy={traffic.endPoint.y}
+																	r={1.7}
+																	fill={colors.arcStroke}
+																/>
+															</g>
+														) : null}
+													</>
+												) : null}
+
+												{/* Short rim leader & anchor dot */}
+												<line
+													x1={rg.rimAnchor.x}
+													y1={rg.rimAnchor.y}
+													x2={rg.labelPlacement.point.x}
+													y2={rg.labelPlacement.point.y}
+													stroke={colors.pillBorder}
+													strokeWidth={1.15}
+													strokeOpacity={0.55}
+													pointerEvents="none"
+												/>
+												<circle
+													cx={rg.rimAnchor.x}
+													cy={rg.rimAnchor.y}
+													r={3.2}
+													fill={colors.pillBg}
+													stroke={colors.anchorFill}
+													strokeWidth={1.65}
+													pointerEvents="none"
+												/>
+
+												{/* Dual-compartment WCAG AA callout pill (ring label + status/traffic badge) */}
+												<g
+													className="axon-ring-label"
+													transform={`translate(${rg.labelPlacement.point.x}, ${rg.labelPlacement.point.y})`}
+												>
+													<rect
+														x={-pill.width / 2}
+														y={-pill.height / 2}
+														width={pill.width}
+														height={pill.height}
+														rx={pill.height / 2}
+														fill={colors.pillBg}
+														stroke={colors.pillBorder}
+														strokeWidth={isHighlighted ? 1.85 : 1.35}
+													/>
+													<text
+														x={pill.badgeWidth > 0 ? labelCenterX : 0}
+														y="3.1"
+														textAnchor="middle"
+														fontFamily={SVG_MONO_FONT}
+														fontSize="8.5"
+														fontWeight="700"
+														letterSpacing="0.025em"
+														fill={colors.pillText}
+													>
+														{rg.ring.label}
+													</text>
+													{pill.badgeWidth > 0 ? (
+														<>
+															<rect
+																x={badgeRectX}
+																y={-pill.height / 2 + 2.5}
+																width={pill.badgeWidth}
+																height={pill.height - 5}
+																rx={(pill.height - 5) / 2}
+																fill={colors.badgeBg}
+															/>
+															<text
+																x={badgeCenterX}
+																y="2.9"
+																textAnchor="middle"
+																fontFamily={SVG_MONO_FONT}
+																fontSize="7.8"
+																fontWeight="700"
+																letterSpacing="0.03em"
+																fill={colors.badgeText}
+															>
+																{ringState.badgeText}
+															</text>
+														</>
+													) : null}
+												</g>
+											</g>
+										);
+									})}
+								</g>
+							) : null}
+
 							{/* Declarative isometric zone floor plates rendered beneath pipes and prisms */}
 							{zonePlates.length > 0 ? (
 								<g className="axon-zones-layer">
@@ -4223,9 +4661,10 @@ function AxonMapCanvas({
 				{interactive ? (
 					<aside
 						className="axon-inspector axon-inspector-dock"
-						data-state={inspectedNode ? "active" : "idle"}
+						data-state={inspectedNode || inspectedRing ? "active" : "idle"}
 						data-pinned={
-							inspectedNode && selectedNodeId === inspectedNode.id
+							(inspectedNode && selectedNodeId === inspectedNode.id) ||
+							(inspectedRing && selectedRingId === inspectedRing.id)
 								? "true"
 								: "false"
 						}
@@ -4239,12 +4678,20 @@ function AxonMapCanvas({
 						aria-label={
 							inspectedNode
 								? `Details for ${inspectedNode.title}`
-								: "Node inspector"
+								: inspectedRing
+									? `Details for ${inspectedRing.label}`
+									: "Node inspector"
 						}
 					>
 						<div ref={dockInnerRef} className="axon-inspector-inner">
 							<div
-								key={inspectedNode ? inspectedNode.id : "idle"}
+								key={
+									inspectedNode
+										? `node:${inspectedNode.id}`
+										: inspectedRing
+											? `ring:${inspectedRing.id}`
+											: "idle"
+								}
 								className="axon-inspector-content"
 							>
 								{inspectedNode && inspectedPalette ? (
@@ -4301,11 +4748,81 @@ function AxonMapCanvas({
 											</dl>
 										) : null}
 									</div>
+								) : inspectedRing && inspectedRingState && inspectedRingColors ? (
+									<div className="axon-inspector-row">
+										<div className="axon-inspector-main">
+											<div className="axon-inspector-head">
+												<div className="axon-inspector-title-group">
+													<span
+														className="axon-inspector-swatch axon-inspector-swatch--ring"
+														style={{
+															borderColor: inspectedRingColors.arcStroke,
+															backgroundColor: inspectedRingColors.badgeBg,
+														}}
+														aria-hidden="true"
+													/>
+													<h4 className="axon-inspector-title">
+														{inspectedRing.label}
+													</h4>
+													<span
+														className="axon-inspector-badge"
+														style={{
+															backgroundColor: inspectedRingColors.badgeBg,
+															color: inspectedRingColors.badgeText,
+														}}
+													>
+														{inspectedRingState.badgeText}
+													</span>
+												</div>
+												{selectedRingId === inspectedRing.id ? (
+													<button
+														type="button"
+														className="axon-inspector-close"
+														aria-label="Clear focused ring"
+														onClick={handleZoomReset}
+													>
+														<CloseIcon />
+													</button>
+												) : null}
+											</div>
+
+											{inspectedRing.details ? (
+												<p className="axon-inspector-details">
+													{inspectedRing.details}
+												</p>
+											) : inspectedRing.subtitle ? (
+												<p className="axon-inspector-details">
+													{inspectedRing.subtitle}
+												</p>
+											) : null}
+										</div>
+
+										<dl className="axon-inspector-metrics">
+											<div className="axon-inspector-metric">
+												<dt>Status</dt>
+												<dd>{formatRingStatusLabel(inspectedRingState.status)}</dd>
+											</div>
+											{inspectedRingState.trafficPercent !== undefined ? (
+												<div className="axon-inspector-metric">
+													<dt>Traffic</dt>
+													<dd>{Math.round(inspectedRingState.trafficPercent)}%</dd>
+												</div>
+											) : null}
+											{inspectedRing.nodes && inspectedRing.nodes.length > 0 ? (
+												<div className="axon-inspector-metric">
+													<dt>Nodes</dt>
+													<dd>{inspectedRing.nodes.length}</dd>
+												</div>
+											) : null}
+										</dl>
+									</div>
 								) : (
 									<p className="axon-inspector-prompt">
 										<InspectIcon />
 										<span>
-											Hover or click any block to inspect node details and metrics
+											{ringGeoms.length > 0
+												? "Hover or click any block or deployment ring to inspect details and metrics"
+												: "Hover or click any block to inspect node details and metrics"}
 										</span>
 									</p>
 								)}

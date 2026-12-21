@@ -6,8 +6,10 @@ import {
 	EVENT_CHECKOUT_JSON,
 	HEADLESS_MIGRATION_YAML,
 	KUBERNETES_MESH_YAML,
+	RING_DEPLOYMENT_YAML,
 	kubernetesMeshSpec,
 	parseAxonSpec,
+	ringDeploymentSpec,
 } from "../src/index.js";
 
 const examplesDir = resolve(import.meta.dirname, "../examples");
@@ -26,10 +28,15 @@ describe("parseAxonSpec", () => {
 			resolve(examplesDir, "kubernetes-mesh.yaml"),
 			"utf8",
 		);
+		const ringDisk = readFileSync(
+			resolve(examplesDir, "ring-deployment.yaml"),
+			"utf8",
+		);
 
 		expect(migrationDisk).toBe(HEADLESS_MIGRATION_YAML);
 		expect(cachingDisk).toBe(EDGE_CACHING_YAML);
 		expect(k8sDisk).toBe(KUBERNETES_MESH_YAML);
+		expect(ringDisk).toBe(RING_DEPLOYMENT_YAML);
 
 		const migration = parseAxonSpec(migrationDisk);
 		expect(migration.error).toBeUndefined();
@@ -54,6 +61,17 @@ describe("parseAxonSpec", () => {
 			"canary-rollout",
 			"canary-failover",
 			"promoted-v15",
+		]);
+
+		const ring = parseAxonSpec(ringDisk);
+		expect(ring.error).toBeUndefined();
+		expect(ring.spec?.title).toBe("Blue/Green Ring Deployment");
+		expect(ring.spec?.rings).toHaveLength(3);
+		expect(ringDeploymentSpec.stages.map((s) => s.id)).toEqual([
+			"stage-gate",
+			"ring-0-canary",
+			"ring-1-ga",
+			"instant-rollback",
 		]);
 	});
 

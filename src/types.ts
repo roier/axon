@@ -138,6 +138,53 @@ export interface AxonStageMetric {
 	tone?: AxonMetricTone;
 }
 
+export type AxonRingStatus =
+	| "active"
+	| "canary"
+	| "promoting"
+	| "standby"
+	| "danger"
+	| "rollback"
+	| "gated";
+
+export type AxonRingBorderStyle = "solid" | "dashed" | "dotted";
+
+export interface AxonRing {
+	id: string;
+	label: string;
+	subtitle?: string;
+	/** Outer radius in isometric grid units (e.g. 1.35, 2.55, 3.85) */
+	radius: number;
+	/** Optional inner radius in isometric grid units for annular ring band */
+	innerRadius?: number;
+	/** Optional isometric center coordinate (defaults to { x: 0, y: 0 }) */
+	center?: { x: number; y: number };
+	/** Optional node IDs logically belonging to this ring (highlighted on hover) */
+	nodes?: string[];
+	/** Optional Risograph palette name */
+	palette?: AxonPaletteName;
+	/** Optional custom accent CSS color override */
+	color?: string;
+	/** Ring rim stroke style ("solid" | "dashed" | "dotted", default: "dashed") */
+	borderStyle?: AxonRingBorderStyle;
+	/** Optional callout pill angle in degrees around the isometric ellipse (0 = right, 90 = bottom, 180 = left, 270 = top) */
+	labelAngleDeg?: number;
+	/** Optional default rollout/traffic percentage (0-100) */
+	trafficPercent?: number;
+	/** Optional detailed description shown in inspector on hover/click */
+	details?: string;
+}
+
+export interface AxonRingStageState {
+	status?: AxonRingStatus;
+	/** 0-100 percentage of traffic shifted to Green/Canary on this ring */
+	trafficPercent?: number;
+	/** Optional short stage pill badge override (e.g. "10% GREEN", "100% GA", "ROLLED BACK") */
+	badge?: string;
+	/** Optional custom stroke/fill tint override for this stage */
+	color?: string;
+}
+
 export interface AxonStage {
 	/** Unique stage identifier */
 	id: string;
@@ -159,6 +206,8 @@ export interface AxonStage {
 	destroyedNodes?: string[];
 	/** Pipe IDs currently transmitting in this stage */
 	activePipes: string[];
+	/** Optional per-ring rollout status and traffic-split overrides for this stage */
+	rings?: Record<string, AxonRingStageState>;
 	/** Optional stage highlight / architectural decision note */
 	callout?: string;
 	/** Optional KPI strip summarizing stage impact */
@@ -291,6 +340,8 @@ export interface AxonSpec {
 	nodes: AxonNode[];
 	/** Optional labeled isometric floor plates grouping nodes (e.g. VPC, Edge PoP, AZ) */
 	zones?: AxonZone[];
+	/** Optional concentric isometric deployment rings (e.g. Ring 0 Canary -> Ring 1 Early Adopters -> Ring 2 GA) */
+	rings?: AxonRing[];
 	/** Directional pipes connecting nodes */
 	pipes: AxonPipe[];
 	/** Ordered storytelling stages */

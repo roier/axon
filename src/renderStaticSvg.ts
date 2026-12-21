@@ -2,11 +2,14 @@ import {
 	type IsoPoint,
 	type PipeRouteGeometry,
 	type PrismGeometry,
+	buildRingTrafficPaths,
 	computePipeRoute,
 	computePrismGeometry,
 	computeShapeMetrics,
+	estimateRingLabelSize,
 	getTopFaceTitleY,
 	resolvePipeLabelPlacements,
+	resolveRingGeometries,
 	resolveZonePlates,
 	samplePipeRoute,
 	sortNodesIsometric,
@@ -27,6 +30,8 @@ import {
 	isoDiamondPoint,
 	resolveEffectivePalette,
 	resolvePipeColor,
+	resolveRingColors,
+	resolveRingStageState,
 	resolveShadowFlood,
 	resolveZoneColors,
 } from "./renderPrimitives.js";
@@ -550,13 +555,17 @@ export function renderStaticSvg(
 	}
 
 	const zonePlates = resolveZonePlates(spec.zones, prismMap, allPrisms);
-	const zoneLabelObstacles = zonePlates.map((p) => p.labelPlacement.rect);
+	const ringGeoms = resolveRingGeometries(spec.rings, allPrisms, spec.stages);
+	const floorLabelObstacles = [
+		...zonePlates.map((p) => p.labelPlacement.rect),
+		...ringGeoms.map((r) => r.labelPlacement.rect),
+	];
 
 	const pipeLabelPlacements = resolvePipeLabelPlacements(
 		activePipes,
 		pipeRoutes,
 		obstacles,
-		zoneLabelObstacles,
+		floorLabelObstacles,
 	);
 
 	const viewBox = computeStableViewBox(spec, prismMap, allPrisms);
@@ -583,6 +592,91 @@ export function renderStaticSvg(
 			`<clipPath id="${idPrefix}_face_${idx}_sw"><path d="${buildFrontFaceClipPath(prism, "sw")}"/></clipPath>`,
 		);
 	});
+
+	// Concentric isometric deployment rings layer (largest -> smallest, rendered beneath zones, pipes, and prisms)
+	const ringsSvg: string[] = [];
+	for (const rg of ringGeoms) {
+		const ringState = resolveRingStageState(rg.ring, currentStage);
+		const colors = resolveRingColors(
+			rg.ring,
+			ringState,
+			spec.palettes,
+			resolvedTheme.name,
+		);
+		const traffic = buildRingTrafficPaths(
+			rg.center,
+			rg.rx,
+			rg.ry,
+			ringState.trafficPercent ?? 0,
+			rg.innerRx,
+			rg.innerRy,
+		);
+		const isMuted =
+			ringState.status === "gated" || ringState.status === "standby";
+		const explicitBorder = rg.ring.borderStyle;
+		const dashAttr =
+			explicitBorder === "solid"
+				? ""
+				: explicitBorder === "dotted"
+					? ' stroke-dasharray="2.5 4.5"'
+					: explicitBorder === "dashed"
+						? ' stroke-dasharray="7 5"'
+						: ringState.status === "active"
+							? ""
+							: ringState.status === "rollback" ||
+								  ringState.status === "danger"
+								? ' stroke-dasharray="8 4"'
+								: ' stroke-dasharray="6 5"';
+
+		const pill = estimateRingLabelSize(rg.ring.label, ringState.badgeText);
+		const labelCenterX = -pill.width / 2 + 3 + pill.labelWidth / 2;
+		const badgeRectX = pill.width / 2 - 3 - pill.badgeWidth;
+		const badgeCenterX = badgeRectX + pill.badgeWidth / 2;
+		const ringClass = isMuted
+			? "axon-ring-group axon-ring--muted"
+			: "axon-ring-group";
+		const trafficAttr =
+			ringState.trafficPercent !== undefined
+				? ` data-ring-traffic="${Math.round(ringState.trafficPercent)}"`
+				: "";
+
+		const wedgeMarkup = traffic.wedgePath
+			? `<path class="axon-ring-wedge" d="${traffic.wedgePath}" fill="${escapeXml(colors.wedgeFill)}" fill-opacity="${colors.wedgeOpacity}" fill-rule="evenodd" stroke="none"/>`
+			: "";
+		const innerRimMarkup = rg.innerRimPath
+			? `<path class="axon-ring-inner-rim" d="${rg.innerRimPath}" fill="none" stroke="${escapeXml(colors.rimStroke)}" stroke-width="1" stroke-opacity="0.3" stroke-dasharray="3 5"/>`
+			: "";
+		const arcMarkup = traffic.arcPath
+			? `<path class="axon-ring-arc-glow" d="${traffic.arcPath}" fill="none" stroke="${escapeXml(colors.arcStroke)}" stroke-width="6" stroke-opacity="${isMuted ? 0.12 : 0.24}" stroke-linecap="round"/>` +
+				`<path class="axon-ring-arc" d="${traffic.arcPath}" fill="none" stroke="${escapeXml(colors.arcStroke)}" stroke-width="2.9" stroke-linecap="round"/>` +
+				(traffic.endPoint
+					? `<circle cx="${traffic.endPoint.x}" cy="${traffic.endPoint.y}" r="4.2" fill="${escapeXml(colors.pillBg)}" stroke="${escapeXml(colors.arcStroke)}" stroke-width="1.9"/>` +
+						`<circle cx="${traffic.endPoint.x}" cy="${traffic.endPoint.y}" r="1.7" fill="${escapeXml(colors.arcStroke)}"/>`
+					: "")
+			: "";
+		const badgeMarkup =
+			pill.badgeWidth > 0
+				? `<rect x="${badgeRectX}" y="${-pill.height / 2 + 2.5}" width="${pill.badgeWidth}" height="${pill.height - 5}" rx="${(pill.height - 5) / 2}" fill="${escapeXml(colors.badgeBg)}"/>` +
+					`<text x="${badgeCenterX}" y="2.9" text-anchor="middle" font-family="${escapeXml(SVG_MONO_FONT)}" font-size="7.8" font-weight="700" letter-spacing="0.03em" fill="${escapeXml(colors.badgeText)}">${escapeXml(ringState.badgeText)}</text>`
+				: "";
+
+		ringsSvg.push(
+			`<g class="${ringClass}" data-ring-id="${escapeXml(rg.ring.id)}" data-ring-status="${ringState.status}"${trafficAttr}>` +
+				`<path class="axon-ring-band" d="${rg.bandPath}" fill="${escapeXml(colors.bandFill)}" fill-opacity="${colors.bandOpacity}" fill-rule="evenodd" stroke="none"/>` +
+				wedgeMarkup +
+				innerRimMarkup +
+				`<path class="axon-ring-rim" d="${rg.outerRimPath}" fill="none" stroke="${escapeXml(colors.rimStroke)}" stroke-width="1.5" stroke-opacity="${isMuted ? 0.58 : 0.78}"${dashAttr}/>` +
+				arcMarkup +
+				`<line x1="${rg.rimAnchor.x}" y1="${rg.rimAnchor.y}" x2="${rg.labelPlacement.point.x}" y2="${rg.labelPlacement.point.y}" stroke="${escapeXml(colors.pillBorder)}" stroke-width="1.15" stroke-opacity="0.55"/>` +
+				`<circle cx="${rg.rimAnchor.x}" cy="${rg.rimAnchor.y}" r="3.2" fill="${escapeXml(colors.pillBg)}" stroke="${escapeXml(colors.anchorFill)}" stroke-width="1.65"/>` +
+				`<g class="axon-ring-label" transform="translate(${rg.labelPlacement.point.x}, ${rg.labelPlacement.point.y})">` +
+				`<rect x="${-pill.width / 2}" y="${-pill.height / 2}" width="${pill.width}" height="${pill.height}" rx="${pill.height / 2}" fill="${escapeXml(colors.pillBg)}" stroke="${escapeXml(colors.pillBorder)}" stroke-width="1.35"/>` +
+				`<text x="${pill.badgeWidth > 0 ? labelCenterX : 0}" y="3.1" text-anchor="middle" font-family="${escapeXml(SVG_MONO_FONT)}" font-size="8.5" font-weight="700" letter-spacing="0.025em" fill="${escapeXml(colors.pillText)}">${escapeXml(rg.ring.label)}</text>` +
+				badgeMarkup +
+				`</g>` +
+				`</g>`,
+		);
+	}
 
 	// Isometric zone floor plates layer (rendered beneath pipes and prisms)
 	const zonesSvg: string[] = [];
@@ -934,6 +1028,7 @@ export function renderStaticSvg(
 		`.axon-node--standby { opacity: 0.68; filter: saturate(0.48); }`,
 		`.axon-node--legacy { opacity: 0.74; filter: saturate(0.42); }`,
 		`.axon-zone-plate--inactive { opacity: 0.36; }`,
+		`.axon-ring--muted { opacity: 0.78; }`,
 		resolvedTheme.name === "print"
 			? `.axon-static-scene { filter: grayscale(1) contrast(1.08); }`
 			: "",
@@ -989,6 +1084,9 @@ export function renderStaticSvg(
 		`<g class="axon-static-scene">` +
 		`<rect x="${viewBox.x}" y="${viewBox.y}" width="${viewBox.width}" height="${viewBox.height}" fill="${escapeXml(paletteTokens.paper)}"/>` +
 		`<rect x="${viewBox.x - 160}" y="${viewBox.y - 160}" width="${viewBox.width + 320}" height="${viewBox.height + 320}" fill="url(#${gridPatternId})" mask="url(#${gridMaskId})"/>` +
+		(ringsSvg.length > 0
+			? `<g class="axon-rings-layer">${ringsSvg.join("")}</g>`
+			: "") +
 		(zonesSvg.length > 0
 			? `<g class="axon-zones-layer">${zonesSvg.join("")}</g>`
 			: "") +

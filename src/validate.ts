@@ -13,6 +13,10 @@ import type {
 	AxonPipe,
 	AxonPipeKind,
 	AxonPipeTransport,
+	AxonRing,
+	AxonRingBorderStyle,
+	AxonRingStageState,
+	AxonRingStatus,
 	AxonShapeCount,
 	AxonSpec,
 	AxonStage,
@@ -52,6 +56,20 @@ const VALID_ZONE_SHAPES = new Set<AxonZoneShape>([
 	"plate",
 	"cloud",
 	"organic",
+]);
+const VALID_RING_STATUSES = new Set<AxonRingStatus>([
+	"active",
+	"canary",
+	"promoting",
+	"standby",
+	"danger",
+	"rollback",
+	"gated",
+]);
+const VALID_RING_BORDER_STYLES = new Set<AxonRingBorderStyle>([
+	"solid",
+	"dashed",
+	"dotted",
 ]);
 const VALID_THEME_TOKEN_KEYS = new Set<string>(THEME_TOKEN_KEYS);
 
@@ -646,6 +664,7 @@ function validateStages(
 	value: unknown,
 	nodeIds: Set<string>,
 	pipeIds: Set<string>,
+	ringIds: Set<string>,
 ): { stages?: AxonStage[]; error?: string } {
 	if (!Array.isArray(value) || value.length === 0) {
 		return { error: 'Spec requires a non-empty "stages" array.' };
@@ -780,6 +799,81 @@ function validateStages(
 			}
 		}
 
+		let stageRings: Record<string, AxonRingStageState> | undefined;
+		if (raw.rings !== undefined) {
+			if (!isRecord(raw.rings)) {
+				return {
+					error: `Invalid stage "${id}": "rings" must be an object map keyed by ring ID.`,
+				};
+			}
+			stageRings = {};
+			for (const [rawRingId, rawRingState] of Object.entries(raw.rings)) {
+				const ringId = rawRingId.trim();
+				if (!ringIds.has(ringId)) {
+					return {
+						error: `Invalid stage "${id}": "rings" references unknown ring "${ringId}".`,
+					};
+				}
+				if (!isRecord(rawRingState)) {
+					return {
+						error: `Invalid stage "${id}": ring state for "${ringId}" must be an object.`,
+					};
+				}
+				let status: AxonRingStatus | undefined;
+				if (rawRingState.status !== undefined) {
+					if (
+						typeof rawRingState.status !== "string" ||
+						!VALID_RING_STATUSES.has(
+							rawRingState.status.trim() as AxonRingStatus,
+						)
+					) {
+						return {
+							error: `Invalid stage "${id}": ring "${ringId}" status must be "active", "canary", "promoting", "standby", "danger", "rollback", or "gated".`,
+						};
+					}
+					status = rawRingState.status.trim() as AxonRingStatus;
+				}
+				if (rawRingState.trafficPercent !== undefined) {
+					if (
+						typeof rawRingState.trafficPercent !== "number" ||
+						!Number.isFinite(rawRingState.trafficPercent) ||
+						rawRingState.trafficPercent < 0 ||
+						rawRingState.trafficPercent > 100
+					) {
+						return {
+							error: `Invalid stage "${id}": ring "${ringId}" trafficPercent must be a finite number between 0 and 100.`,
+						};
+					}
+				}
+				if (
+					rawRingState.badge !== undefined &&
+					!isNonEmptyString(rawRingState.badge)
+				) {
+					return {
+						error: `Invalid stage "${id}": ring "${ringId}" badge must be a non-empty string.`,
+					};
+				}
+				if (
+					rawRingState.color !== undefined &&
+					!isNonEmptyString(rawRingState.color)
+				) {
+					return {
+						error: `Invalid stage "${id}": ring "${ringId}" color must be a non-empty CSS color string.`,
+					};
+				}
+				stageRings[ringId] = {
+					status,
+					trafficPercent: rawRingState.trafficPercent,
+					badge: isNonEmptyString(rawRingState.badge)
+						? rawRingState.badge.trim()
+						: undefined,
+					color: isNonEmptyString(rawRingState.color)
+						? rawRingState.color.trim()
+						: undefined,
+				};
+			}
+		}
+
 		stageIds.add(id);
 		stages.push({
 			id,
@@ -792,6 +886,7 @@ function validateStages(
 			dangerNodes: dangerNodes.ids,
 			destroyedNodes: destroyedNodes.ids,
 			activePipes: activePipes.ids ?? [],
+			rings: stageRings,
 			callout: isNonEmptyString(raw.callout) ? raw.callout.trim() : undefined,
 			metrics,
 		});
@@ -957,6 +1052,218 @@ function validateZones(
 	return { zones };
 }
 
+function validateRings(
+	rawRings: unknown,
+	nodeIds: Set<string>,
+	customPalettes?: Record<string, Partial<RisographPalette>>,
+): { rings?: AxonRing[]; ringIds: Set<string>; error?: string } {
+	const ringIds = new Set<string>();
+	if (rawRings === undefined) return { ringIds };
+	if (!Array.isArray(rawRings)) {
+		return {
+			ringIds,
+			error: 'Invalid "rings": expected an array of ring objects.',
+		};
+	}
+
+	const rings: AxonRing[] = [];
+
+	for (let i = 0; i < rawRings.length; i += 1) {
+		const raw = rawRings[i];
+		if (!isRecord(raw)) {
+			return {
+				ringIds,
+				error: `Invalid ring at index ${i}: expected an object.`,
+			};
+		}
+		if (!isNonEmptyString(raw.id)) {
+			return {
+				ringIds,
+				error: `Invalid ring at index ${i}: "id" must be a non-empty string.`,
+			};
+		}
+		const id = raw.id.trim();
+		if (ringIds.has(id)) {
+			return {
+				ringIds,
+				error: `Duplicate ring id "${id}". Ring IDs must be unique.`,
+			};
+		}
+		if (!isNonEmptyString(raw.label)) {
+			return {
+				ringIds,
+				error: `Invalid ring "${id}": "label" must be a non-empty string.`,
+			};
+		}
+		if (
+			typeof raw.radius !== "number" ||
+			!Number.isFinite(raw.radius) ||
+			raw.radius <= 0
+		) {
+			return {
+				ringIds,
+				error: `Invalid ring "${id}": "radius" must be a positive finite number.`,
+			};
+		}
+
+		let innerRadius: number | undefined;
+		if (raw.innerRadius !== undefined) {
+			if (
+				typeof raw.innerRadius !== "number" ||
+				!Number.isFinite(raw.innerRadius) ||
+				raw.innerRadius < 0 ||
+				raw.innerRadius >= raw.radius
+			) {
+				return {
+					ringIds,
+					error: `Invalid ring "${id}": "innerRadius" must be a finite number >= 0 and strictly less than "radius".`,
+				};
+			}
+			innerRadius = raw.innerRadius;
+		}
+
+		let center: { x: number; y: number } | undefined;
+		if (raw.center !== undefined) {
+			if (
+				!isRecord(raw.center) ||
+				typeof raw.center.x !== "number" ||
+				!Number.isFinite(raw.center.x) ||
+				typeof raw.center.y !== "number" ||
+				!Number.isFinite(raw.center.y)
+			) {
+				return {
+					ringIds,
+					error: `Invalid ring "${id}": "center" must be an object with finite numeric "x" and "y".`,
+				};
+			}
+			center = { x: raw.center.x, y: raw.center.y };
+		}
+
+		let ringNodeIds: string[] | undefined;
+		if (raw.nodes !== undefined) {
+			if (!Array.isArray(raw.nodes)) {
+				return {
+					ringIds,
+					error: `Invalid ring "${id}": "nodes" must be an array of node IDs.`,
+				};
+			}
+			ringNodeIds = [];
+			const seen = new Set<string>();
+			for (const item of raw.nodes) {
+				if (!isNonEmptyString(item)) {
+					return {
+						ringIds,
+						error: `Invalid ring "${id}": "nodes" entries must be non-empty strings.`,
+					};
+				}
+				const trimmed = item.trim();
+				if (!nodeIds.has(trimmed)) {
+					return {
+						ringIds,
+						error: `Invalid ring "${id}": references unknown node "${trimmed}".`,
+					};
+				}
+				if (!seen.has(trimmed)) {
+					seen.add(trimmed);
+					ringNodeIds.push(trimmed);
+				}
+			}
+		}
+
+		let palette: string | undefined;
+		if (raw.palette !== undefined) {
+			if (!isNonEmptyString(raw.palette)) {
+				return {
+					ringIds,
+					error: `Invalid ring "${id}": "palette" must be a non-empty string.`,
+				};
+			}
+			const paletteName = raw.palette.trim();
+			if (
+				!isKnownPalette(paletteName) &&
+				!(
+					customPalettes &&
+					Object.prototype.hasOwnProperty.call(customPalettes, paletteName)
+				)
+			) {
+				return {
+					ringIds,
+					error: `Invalid ring "${id}": unknown palette "${paletteName}". Use a built-in preset or define it in "palettes".`,
+				};
+			}
+			palette = paletteName;
+		}
+
+		if (raw.color !== undefined && !isNonEmptyString(raw.color)) {
+			return {
+				ringIds,
+				error: `Invalid ring "${id}": "color" must be a non-empty CSS color string.`,
+			};
+		}
+
+		let borderStyle: AxonRingBorderStyle | undefined;
+		if (raw.borderStyle !== undefined) {
+			if (
+				typeof raw.borderStyle !== "string" ||
+				!VALID_RING_BORDER_STYLES.has(
+					raw.borderStyle.trim() as AxonRingBorderStyle,
+				)
+			) {
+				return {
+					ringIds,
+					error: `Invalid ring "${id}": "borderStyle" must be "solid", "dashed", or "dotted".`,
+				};
+			}
+			borderStyle = raw.borderStyle.trim() as AxonRingBorderStyle;
+		}
+
+		if (raw.labelAngleDeg !== undefined) {
+			if (
+				typeof raw.labelAngleDeg !== "number" ||
+				!Number.isFinite(raw.labelAngleDeg)
+			) {
+				return {
+					ringIds,
+					error: `Invalid ring "${id}": "labelAngleDeg" must be a finite number.`,
+				};
+			}
+		}
+
+		if (raw.trafficPercent !== undefined) {
+			if (
+				typeof raw.trafficPercent !== "number" ||
+				!Number.isFinite(raw.trafficPercent) ||
+				raw.trafficPercent < 0 ||
+				raw.trafficPercent > 100
+			) {
+				return {
+					ringIds,
+					error: `Invalid ring "${id}": "trafficPercent" must be a finite number between 0 and 100.`,
+				};
+			}
+		}
+
+		ringIds.add(id);
+		rings.push({
+			id,
+			label: raw.label.trim(),
+			subtitle: isNonEmptyString(raw.subtitle) ? raw.subtitle.trim() : undefined,
+			radius: raw.radius,
+			innerRadius,
+			center,
+			nodes: ringNodeIds,
+			palette,
+			color: isNonEmptyString(raw.color) ? raw.color.trim() : undefined,
+			borderStyle,
+			labelAngleDeg: raw.labelAngleDeg,
+			trafficPercent: raw.trafficPercent,
+			details: isNonEmptyString(raw.details) ? raw.details.trim() : undefined,
+		});
+	}
+
+	return { rings, ringIds };
+}
+
 /**
  * Validates and normalizes a raw parsed object into a verified `AxonSpec`.
  * Contains zero YAML parser code so tree-shaken bundles stay minimal.
@@ -999,6 +1306,15 @@ export function validateAxonSpec(raw: unknown): AxonParseResult {
 		return { error: zonesCheck.error };
 	}
 
+	const ringsCheck = validateRings(
+		raw.rings,
+		nodesCheck.nodeIds,
+		palCheck.palettes,
+	);
+	if (ringsCheck.error) {
+		return { error: ringsCheck.error };
+	}
+
 	const pipesCheck = validatePipes(raw.pipes, nodesCheck.nodeIds);
 	if (pipesCheck.error || !pipesCheck.pipes || !pipesCheck.pipeIds) {
 		return { error: pipesCheck.error ?? "Invalid pipes." };
@@ -1008,6 +1324,7 @@ export function validateAxonSpec(raw: unknown): AxonParseResult {
 		raw.stages,
 		nodesCheck.nodeIds,
 		pipesCheck.pipeIds,
+		ringsCheck.ringIds,
 	);
 	if (stagesCheck.error || !stagesCheck.stages) {
 		return { error: stagesCheck.error ?? "Invalid stages." };
@@ -1025,6 +1342,7 @@ export function validateAxonSpec(raw: unknown): AxonParseResult {
 			palettes: palCheck.palettes,
 			nodes: nodesCheck.nodes,
 			zones: zonesCheck.zones,
+			rings: ringsCheck.rings,
 			pipes: pipesCheck.pipes,
 			stages: stagesCheck.stages,
 		},

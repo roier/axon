@@ -1062,6 +1062,359 @@ stages:
         tone: good
 `;
 
+export const RING_DEPLOYMENT_YAML = `title: Blue/Green Ring Deployment
+subtitle: Progressive concentric traffic shifting from Ring 0 Canary to Global GA with sub-2s rollback
+nodes:
+  - id: canary-core
+    title: Canary v2.4
+    subtitle: Green Cell · 2 Pods
+    badge: RING 0
+    palette: emerald
+    shape: stack
+    count: 2
+    x: 0
+    y: 0
+    width: 78
+    height: 30
+    details: Isolated Ring 0 canary cell serving synthetic probes and the first 10% of live Green traffic behind strict error-budget gates.
+    metrics:
+      Version: v2.4.0-green
+      Error Budget: 99.98%
+  - id: edge-router
+    title: Edge Router
+    subtitle: Weighted L7 Split
+    badge: INGRESS
+    palette: cobalt
+    shape: cluster
+    count: 3
+    x: -0.9
+    y: -1.15
+    width: 80
+    height: 30
+    details: Anycast edge traffic director splitting requests deterministically across Ring 0, Ring 1, and Ring 2 cohorts without connection drops.
+    metrics:
+      Switch Time: < 1.8s
+      Routing: Header + Hash
+  - id: early-ring
+    title: Early Cohort
+    subtitle: Opt-In Orgs · US
+    badge: RING 1
+    palette: amber
+    shape: stack
+    count: 3
+    x: 0.95
+    y: -1.05
+    width: 80
+    height: 30
+    details: Early-adopter customer cohort validating real write workloads and cache hit ratios before broad GA ring promotion.
+    metrics:
+      Orgs Enrolled: 140
+      Latency p99: 39ms
+  - id: slo-guard
+    title: SLO Gate
+    subtitle: 5xx & p99 Verifier
+    badge: AUTO GATE
+    palette: prometheus
+    shape: cube
+    x: -0.95
+    y: 1.05
+    width: 78
+    height: 28
+    details: Automated progressive-delivery controller comparing Green vs Blue golden signals every 5s and tripping instant cutback on anomalies.
+    metrics:
+      Eval Window: 5s rolling
+      Rollback Trip: 5xx > 0.5%
+  - id: ga-us-eu
+    title: GA Fleet Green
+    subtitle: US + EU · 24 Pods
+    badge: RING 2
+    palette: plum
+    shape: cluster
+    count: 4
+    x: 1.95
+    y: 0.1
+    width: 82
+    height: 32
+    details: Multi-region general-availability Green fleet warmed ahead of cutover for zero cold-start amplification during wave promotion.
+    metrics:
+      Regions: US · EU
+      Replicas: 24 ready
+  - id: blue-stable
+    title: Blue Stable v2.3
+    subtitle: Warm Rollback Pool
+    badge: BLUE POOL
+    palette: cobalt
+    shape: stack
+    count: 3
+    x: -0.1
+    y: 2.5
+    width: 82
+    height: 30
+    details: Battle-tested Blue production fleet held hot in memory throughout promotion so emergency traffic drains restore baseline in under 2 seconds.
+    metrics:
+      Version: v2.3.8-blue
+      Drain Time: 1.4s
+rings:
+  - id: ring-0
+    label: Ring 0 · Canary
+    subtitle: Internal & 10% Shadow Wave
+    radius: 1.35
+    center:
+      x: 0
+      y: 0
+    nodes:
+      - canary-core
+    palette: emerald
+    labelAngleDeg: 72
+    trafficPercent: 0
+    details: Innermost blast-radius ring isolating v2.4 Canary pods so regressions affect at most 10% of synthetic and canary traffic.
+  - id: ring-1
+    label: Ring 1 · Early Adopters
+    subtitle: Opt-In Enterprise Cohort
+    radius: 2.55
+    innerRadius: 1.35
+    center:
+      x: 0
+      y: 0
+    nodes:
+      - edge-router
+      - early-ring
+      - slo-guard
+    palette: amber
+    labelAngleDeg: 326
+    trafficPercent: 0
+    details: Mid-tier progressive ring gating early-adopter organizations behind continuous Prometheus SLO verification before GA rollout.
+  - id: ring-2
+    label: Ring 2 · GA Fleet
+    subtitle: Global Production Wave
+    radius: 3.85
+    innerRadius: 2.55
+    center:
+      x: 0
+      y: 0
+    nodes:
+      - ga-us-eu
+      - blue-stable
+    palette: cobalt
+    labelAngleDeg: 90
+    trafficPercent: 100
+    details: Outer production ring spanning global GA regions while keeping the warm Blue Stable v2.3 pool ready for sub-2s rollback.
+pipes:
+  - id: router-canary
+    from: edge-router
+    to: canary-core
+    label: 10% Green
+    kind: flow
+    color: "#0F6B3E"
+  - id: router-early
+    from: edge-router
+    to: early-ring
+    label: Early Wave
+    kind: flow
+    color: "#B45309"
+  - id: router-blue
+    from: edge-router
+    to: blue-stable
+    label: Blue Baseline
+    kind: flow
+    color: "#1D4ED8"
+  - id: early-ga
+    from: early-ring
+    to: ga-us-eu
+    label: Promote GA
+    kind: flow
+    color: "#6F2C8C"
+  - id: canary-slo
+    from: canary-core
+    to: slo-guard
+    label: Canary SLO
+    kind: redirect
+    transport: udp
+    packetIntervalMs: 1900
+    packetDurationMs: 850
+    packetCount: 2
+    packetJitter: 0.3
+    color: "#0F6B3E"
+  - id: early-slo
+    from: early-ring
+    to: slo-guard
+    label: Breach Alert
+    kind: redirect
+    transport: udp
+    packetIntervalMs: 1800
+    packetDurationMs: 900
+    packetCount: 2
+    packetJitter: 0.35
+    color: "#B91C1C"
+  - id: slo-router
+    from: slo-guard
+    to: edge-router
+    label: Instant Cutback
+    kind: redirect
+    color: "#B91C1C"
+stages:
+  - id: stage-gate
+    label: 01 Stage & Gate
+    headline: Blue Stable v2.3 serves 100% of GA while Green rings pre-warm behind gates
+    summary: All production requests stay safely on Blue Stable v2.3 in Ring 2 while Canary v2.4 and Early Cohort pods warm caches and pass readiness probes.
+    activeNodes:
+      - edge-router
+      - slo-guard
+      - blue-stable
+    standbyNodes:
+      - canary-core
+      - early-ring
+      - ga-us-eu
+    activePipes:
+      - router-blue
+    rings:
+      ring-0:
+        status: standby
+        trafficPercent: 0
+        badge: 0% WARM
+      ring-1:
+        status: gated
+        trafficPercent: 0
+        badge: GATED
+      ring-2:
+        status: active
+        trafficPercent: 100
+        badge: 100% BLUE
+    callout: Zero customer exposure until automated readiness checks and schema compatibility gates turn green.
+    metrics:
+      - label: Green Traffic
+        value: 0%
+        tone: neutral
+      - label: Blast Radius
+        value: Isolated
+        tone: good
+      - label: Rollback SLA
+        value: < 2s
+        tone: good
+  - id: ring-0-canary
+    label: 02 Ring 0 (10%)
+    headline: Edge Router shifts 10% canary slice into Ring 0 with live SLO telemetry
+    summary: Ring 0 opens to 10% of deterministic canary sessions while SLO Gate compares v2.4 error budgets and p99 latency against the 90% Blue baseline.
+    activeNodes:
+      - edge-router
+      - canary-core
+      - slo-guard
+      - blue-stable
+    standbyNodes:
+      - early-ring
+      - ga-us-eu
+    activePipes:
+      - router-canary
+      - router-blue
+      - canary-slo
+    rings:
+      ring-0:
+        status: canary
+        trafficPercent: 10
+        badge: 10% GREEN
+      ring-1:
+        status: gated
+        trafficPercent: 0
+        badge: SLO GATE
+      ring-2:
+        status: active
+        trafficPercent: 100
+        badge: 90% BLUE
+    callout: Ring 0 caps blast radius to 2 isolated pods while collecting statistically significant golden signals.
+    metrics:
+      - label: Ring 0 Share
+        value: 10% Green
+        tone: good
+      - label: Canary 5xx
+        value: 0.01%
+        tone: good
+      - label: Latency p99
+        value: 37ms
+        tone: good
+  - id: ring-1-ga
+    label: 03 Ring 1 -> GA
+    headline: Automated SLO gate promotes v2.4 across Ring 1 Early Adopters and Ring 2 GA
+    summary: Ring 0 locks at 100% Green as traffic expands through Ring 1 Early Adopters (65%) and begins progressive GA fleet waves (35%) while Blue remains warm.
+    activeNodes:
+      - edge-router
+      - canary-core
+      - early-ring
+      - slo-guard
+      - ga-us-eu
+      - blue-stable
+    activePipes:
+      - router-canary
+      - router-early
+      - router-blue
+      - early-ga
+      - canary-slo
+    rings:
+      ring-0:
+        status: active
+        trafficPercent: 100
+        badge: 100% GREEN
+      ring-1:
+        status: promoting
+        trafficPercent: 65
+        badge: 65% GREEN
+      ring-2:
+        status: promoting
+        trafficPercent: 35
+        badge: 35% GA WAVE
+    callout: Concentric wave expansion validates write saturation across Ring 1 before completing full Ring 2 cutover.
+    metrics:
+      - label: Ring 1 Share
+        value: 65% Green
+        tone: good
+      - label: GA Wave
+        value: 35% Green
+        tone: good
+      - label: Blue Warm Pool
+        value: Hot Standby
+        tone: neutral
+  - id: instant-rollback
+    label: 04 <2s Rollback
+    headline: SLO breach trips automated cutback draining 100% of traffic back to Blue in 1.4s
+    summary: An elevated 5xx spike in Ring 1 triggers SLO Gate to halt promotion, drain Ring 0 and Ring 1 immediately, and restore 100% Blue Stable v2.3 with zero downtime.
+    activeNodes:
+      - edge-router
+      - slo-guard
+      - blue-stable
+    dangerNodes:
+      - early-ring
+    standbyNodes:
+      - canary-core
+      - ga-us-eu
+    activePipes:
+      - router-blue
+      - early-slo
+      - slo-router
+    rings:
+      ring-0:
+        status: rollback
+        trafficPercent: 0
+        badge: ROLLED BACK
+      ring-1:
+        status: danger
+        trafficPercent: 0
+        badge: SLO BREACH
+      ring-2:
+        status: active
+        trafficPercent: 100
+        badge: 100% BLUE
+    callout: Keeping Blue Stable v2.3 warm in Ring 2 turns a failed multi-region rollout into a 1.4-second pointer flip.
+    metrics:
+      - label: Rollback Time
+        value: 1.4s
+        tone: good
+      - label: Ring 1 5xx
+        value: 2.9%
+        tone: warn
+      - label: GA Impact
+        value: 0%
+        tone: good
+`;
+
 function mustParse(raw: string, name: string): AxonSpec {
 	const result = parseAxonSpec(raw);
 	if (!result.spec) {
@@ -1088,6 +1441,11 @@ export const eventCheckoutSpec: AxonSpec = mustParse(
 export const kubernetesMeshSpec: AxonSpec = mustParse(
 	KUBERNETES_MESH_YAML,
 	"kubernetes-mesh.yaml",
+);
+
+export const ringDeploymentSpec: AxonSpec = mustParse(
+	RING_DEPLOYMENT_YAML,
+	"ring-deployment.yaml",
 );
 
 export interface AxonExampleEntry {
@@ -1126,5 +1484,12 @@ export const AXON_EXAMPLES: AxonExampleEntry[] = [
 		format: "yaml",
 		source: KUBERNETES_MESH_YAML,
 		spec: kubernetesMeshSpec,
+	},
+	{
+		id: "ring-deployment",
+		title: ringDeploymentSpec.title,
+		format: "yaml",
+		source: RING_DEPLOYMENT_YAML,
+		spec: ringDeploymentSpec,
 	},
 ];

@@ -32,6 +32,7 @@ Write clean architecture diagrams in YAML or JSON, step through migrations and f
 - **Customizable Animations** — Configure `crisp`, `smooth`, `dramatic`, or `none` motion presets plus drop duration, stagger, distance, exponential ease-out curves, pipe packet speed, and spotlight dimming opacity — always honoring `prefers-reduced-motion`.
 - **Architectural Isometric Shapes (`shape` & `count`)** — Model real infrastructure visually with 5 Risograph silhouettes: `cube` (services/gateways), `cylinder` (databases/storage), `stack` (2–4 auto-scaled replica wafers), `shard` (2–4 partitioned slices), and `cluster` (2–4 raised PoP/mesh sub-cubes on a plinth).
 - **Declarative Isometric Zone Plates (`zones`)** — Group nodes onto labeled 2:1 isometric floor plates (`Edge PoP`, `Production VPC`, `Availability Zone`) with 3D Risograph plinth lips, `dashed | solid | dotted` borders, descending-area nesting, and collision-free perimeter labels rendered beneath pipes and prisms.
+- **Concentric Ring Deployment Maps (`rings`)** — Visualize progressive delivery and Blue-Green Ring Deployments (`Ring 0 Canary → Ring 1 Early Adopters → Ring 2 GA Fleet → Instant Rollback`) with true 2:1 isometric annular bands (`fill-rule="evenodd"`), `0–100%` traffic-split rim arcs & directional sector wedges, sonar/cutback pulse motion, non-overlapping rim pills, and interactive hover/click ring spotlighting.
 - **Dead-Center Front-Face Ports & Perspective Rear Entries** — Outgoing pipes on visible front walls (`se` / `sw`) mount onto a crisp circular origin socket dead-center on the face (adapted to `cube`, `cylinder`, `stack` middle wafer, `shard` middle slice, and `cluster` base plinth), while rear-face (`nw` / `ne`) entries tuck cleanly behind the isometric silhouette with zero arrowheads or floating rim dots.
 - **Node Lifecycle Animations (`legacyNodes` & `destroyedNodes`)** — Transition services into `legacyNodes` (smooth muted Risograph settle + subtle diagonal top-face hatch) or decommission them via `destroyedNodes` with configurable `destroyEffect` (`shatter`, `collapse`, or `dissolve`) that leaves behind a clean dashed `DECOMMISSIONED` ghost footprint on the isometric grid.
 - **Risograph 3-Face Shading** — 8 curated printmaking palettes (`vermilion`, `cobalt`, `emerald`, `plum`, `amber`, `ink`, `danger`, `standby`) plus per-spec custom palette overrides.
@@ -388,6 +389,42 @@ zones:
 ```
 
 You can also author zones with compile-time node ID and palette checking via `createAxonBuilder().zone({ ... })` or `defineAxonSpec({ zones: [...] })`.
+
+### 7b. Concentric Ring Deployment Maps (`rings`)
+
+Model progressive delivery and Blue-Green Ring Deployments (`Ring 0 · Canary → Ring 1 · Early Adopters → Ring 2 · GA Fleet → Instant Rollback`) directly on the 2:1 isometric floor layer beneath pipes and prisms. Each ring supports per-stage `status` (`active`, `canary`, `promoting`, `standby`, `danger`, `rollback`, `gated`), `trafficPercent` (`0–100`) progress arcs + directional sector wedges, custom `badge` pills, and interactive hover/click spotlighting of member `nodes`:
+
+```yaml
+rings:
+  - id: ring-0
+    label: Ring 0 · Canary
+    radius: 1.35
+    nodes: [canary-core]
+    labelAngleDeg: 72
+  - id: ring-1
+    label: Ring 1 · Early Adopters
+    innerRadius: 1.35
+    radius: 2.55
+    nodes: [edge-router, early-ring, slo-guard]
+  - id: ring-2
+    label: Ring 2 · GA Fleet
+    innerRadius: 2.55
+    radius: 3.85
+    nodes: [ga-us-eu, blue-stable]
+stages:
+  - id: ring-0-canary
+    label: 02 Ring 0 (10%)
+    headline: Edge Router shifts 10% canary slice into Ring 0
+    summary: Live SLO telemetry evaluates v2.4 before Ring 1 promotion.
+    activeNodes: [edge-router, canary-core, slo-guard, blue-stable]
+    activePipes: [router-canary, router-blue, canary-slo]
+    rings:
+      ring-0: { status: canary, trafficPercent: 10, badge: "10% GREEN" }
+      ring-1: { status: gated, trafficPercent: 0, badge: "SLO GATE" }
+      ring-2: { status: active, trafficPercent: 100, badge: "90% BLUE" }
+```
+
+Also available with compile-time ring ID autocomplete via `createAxonBuilder().ring({ ... })` and `defineAxonSpec({ rings: [...] })`.
 
 ---
 
@@ -766,6 +803,7 @@ export function TactileDiagram() {
 | `palettes` | `Record<string, Partial<RisographPalette>>` | No | Override built-ins or define custom palettes |
 | `nodes` | `AxonNode[]` | Yes | Prisms placed on the `2:1` isometric `(x, y)` grid |
 | `zones` | `AxonZone[]` | No | Labeled isometric floor plates grouping nodes (`VPC`, `Edge PoP`, `Subnet`) |
+| `rings` | `AxonRing[]` | No | Concentric isometric deployment rings (`Ring 0 Canary`, `Ring 1 Early`, `Ring 2 GA`) with per-stage traffic-split arcs |
 | `pipes` | `AxonPipe[]` | No | Directional `flow`, elevated `redirect`, or `sync` connectors |
 | `stages` | `AxonStage[]` | Yes | Ordered narrative steps controlling active, standby, and danger states |
 
@@ -788,12 +826,13 @@ Axon also ships 20 curated Risograph brand palettes that can be used directly in
 
 ### Built-In Examples
 
-All 4 examples live in [`examples/`](./examples) and are exported from `@roier/axon`:
+All 5 examples live in [`examples/`](./examples) and are exported from `@roier/axon`:
 
 1. [`examples/headless-migration.yaml`](./examples/headless-migration.yaml) — 4-stage strangler-fig migration (`HEADLESS_MIGRATION_YAML` / `headlessMigrationSpec`)
 2. [`examples/edge-caching.yaml`](./examples/edge-caching.yaml) — 3-stage multi-region L1/L2 caching (`EDGE_CACHING_YAML` / `edgeCachingSpec`)
 3. [`examples/event-checkout.json`](./examples/event-checkout.json) — 3-stage event-driven checkout & DLQ replay (`EVENT_CHECKOUT_JSON` / `eventCheckoutSpec`)
 4. [`examples/kubernetes-mesh.yaml`](./examples/kubernetes-mesh.yaml) — 4-stage Kubernetes service mesh rolling deployment & canary failover (`KUBERNETES_MESH_YAML` / `kubernetesMeshSpec`)
+5. [`examples/ring-deployment.yaml`](./examples/ring-deployment.yaml) — 4-stage concentric Blue/Green Ring Deployment & sub-2s rollback (`RING_DEPLOYMENT_YAML` / `ringDeploymentSpec`)
 
 ---
 

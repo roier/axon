@@ -182,6 +182,9 @@ describe("axon.schema.json (JSON Schema Draft 2020-12)", () => {
 			expect.arrayContaining([
 				"AxonNode",
 				"AxonPipe",
+				"AxonRing",
+				"AxonRingStageState",
+				"AxonRingStatus",
 				"AxonStage",
 				"AxonStageMetric",
 				"AxonPalettes",
@@ -193,7 +196,7 @@ describe("axon.schema.json (JSON Schema Draft 2020-12)", () => {
 		);
 	});
 
-	it("validates all 4 built-in example files cleanly with zero schema errors", () => {
+	it("validates all 5 built-in example files cleanly with zero schema errors", () => {
 		const headlessYaml = readFileSync(
 			resolve(import.meta.dirname, "../examples/headless-migration.yaml"),
 			"utf8",
@@ -210,11 +213,16 @@ describe("axon.schema.json (JSON Schema Draft 2020-12)", () => {
 			resolve(import.meta.dirname, "../examples/kubernetes-mesh.yaml"),
 			"utf8",
 		);
+		const ringYaml = readFileSync(
+			resolve(import.meta.dirname, "../examples/ring-deployment.yaml"),
+			"utf8",
+		);
 
 		expect(validateAgainstSchema(schema, schema, parseYaml(headlessYaml))).toEqual([]);
 		expect(validateAgainstSchema(schema, schema, parseYaml(cachingYaml))).toEqual([]);
 		expect(validateAgainstSchema(schema, schema, JSON.parse(checkoutJson))).toEqual([]);
 		expect(validateAgainstSchema(schema, schema, parseYaml(k8sYaml))).toEqual([]);
+		expect(validateAgainstSchema(schema, schema, parseYaml(ringYaml))).toEqual([]);
 	});
 
 	it("accepts specs with $schema, custom palettes, partial built-in palette overrides, custom themes, and animations", () => {

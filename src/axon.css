@@ -667,6 +667,62 @@
 	opacity: 0.42;
 }
 
+/* Concentric Isometric Deployment Rings (stationary hover hitbox, exponential sonar motion) */
+
+.axon-ring-group {
+	transition: opacity 0.26s var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1));
+	outline: none;
+}
+
+.axon-ring-interactive {
+	cursor: pointer;
+}
+
+.axon-ring-interactive:focus-visible .axon-ring-rim {
+	stroke-width: 2.6;
+}
+
+.axon-ring-interactive:focus-visible .axon-ring-label rect:first-child {
+	stroke-width: 2.2;
+}
+
+.axon-ring--muted {
+	opacity: 0.78;
+}
+
+.axon-ring--highlighted {
+	opacity: 1;
+}
+
+.axon-ring--dimmed {
+	opacity: 0.34;
+}
+
+.axon-ring-band,
+.axon-ring-wedge,
+.axon-ring-rim,
+.axon-ring-arc {
+	transition:
+		fill-opacity 0.28s var(--axon-easing, cubic-bezier(0.16, 1, 0.3, 1)),
+		stroke 0.28s ease,
+		stroke-width 0.22s ease,
+		stroke-opacity 0.26s ease;
+}
+
+.axon-ring-sonar {
+	transform-box: fill-box;
+	transform-origin: center;
+	animation: axonRingSonar 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.axon-ring-sonar--rollback {
+	animation: axonRingCutback 1.85s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.axon-inspector-swatch--ring {
+	border-radius: 50%;
+}
+
 /* Isometric Node States & Drop-In Motion (strictly zero hitbox shift on :hover) */
 
 .axon-node-shell {
@@ -1394,6 +1450,28 @@
 	}
 }
 
+@keyframes axonRingSonar {
+	0% {
+		opacity: 0.54;
+		transform: scale(1);
+	}
+	100% {
+		opacity: 0;
+		transform: scale(1.045);
+	}
+}
+
+@keyframes axonRingCutback {
+	0% {
+		opacity: 0.62;
+		transform: scale(1.032);
+	}
+	100% {
+		opacity: 0;
+		transform: scale(0.985);
+	}
+}
+
 /* Responsive adjustments */
 
 @media (max-width: 720px) {
@@ -1434,6 +1512,11 @@
 .axon-root[data-motion="off"] .axon-zoom-readout,
 .axon-root[data-motion="off"] .axon-zoom-group,
 .axon-root[data-motion="off"] .axon-zone-plate,
+.axon-root[data-motion="off"] .axon-ring-group,
+.axon-root[data-motion="off"] .axon-ring-band,
+.axon-root[data-motion="off"] .axon-ring-wedge,
+.axon-root[data-motion="off"] .axon-ring-rim,
+.axon-root[data-motion="off"] .axon-ring-arc,
 .axon-root[data-motion="off"] .axon-node-shell,
 .axon-root[data-motion="off"] .axon-spotlight,
 .axon-root[data-motion="off"] .axon-face,
@@ -1454,8 +1537,13 @@
 .axon-root[data-motion="off"] .axon-pipe-stream,
 .axon-root[data-motion="off"] .axon-inspector-content,
 .axon-root[data-motion="off"] .axon-narrative-body,
-.axon-root[data-motion="off"] .axon-live-dot {
+.axon-root[data-motion="off"] .axon-live-dot,
+.axon-root[data-motion="off"] .axon-ring-sonar {
 	animation: none;
+}
+
+.axon-root[data-motion="off"] .axon-ring-sonar {
+	opacity: 0;
 }
 
 .axon-root[data-motion="off"] .axon-node-destroy-fx {
@@ -1479,6 +1567,11 @@
 	.axon-zoom-readout,
 	.axon-zoom-group,
 	.axon-zone-plate,
+	.axon-ring-group,
+	.axon-ring-band,
+	.axon-ring-wedge,
+	.axon-ring-rim,
+	.axon-ring-arc,
 	.axon-node-shell,
 	.axon-node-ghost,
 	.axon-ghost-footprint,
@@ -1501,8 +1594,13 @@
 	.axon-pipe-stream,
 	.axon-inspector-content,
 	.axon-narrative-body,
-	.axon-live-dot {
+	.axon-live-dot,
+	.axon-ring-sonar {
 		animation: none;
+	}
+
+	.axon-ring-sonar {
+		opacity: 0;
 	}
 
 	.axon-node-destroy-fx {

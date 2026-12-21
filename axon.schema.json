@@ -47,6 +47,13 @@
         "$ref": "#/$defs/AxonZone"
       }
     },
+    "rings": {
+      "type": "array",
+      "description": "Optional concentric isometric deployment rings for progressive delivery / Blue-Green Ring Deployments.",
+      "items": {
+        "$ref": "#/$defs/AxonRing"
+      }
+    },
     "pipes": {
       "type": "array",
       "description": "Directional pipes connecting isometric nodes.",
@@ -547,6 +554,13 @@
           "$ref": "#/$defs/IdArray",
           "description": "Pipe IDs currently transmitting in this stage."
         },
+        "rings": {
+          "type": "object",
+          "description": "Optional per-ring rollout status and traffic-split overrides keyed by ring ID.",
+          "additionalProperties": {
+            "$ref": "#/$defs/AxonRingStageState"
+          }
+        },
         "callout": {
           "type": "string",
           "description": "Optional architectural decision note or highlight banner."
@@ -618,6 +632,110 @@
           "maximum": 3,
           "default": 0.48,
           "description": "Extra isometric floor padding around enclosed nodes in grid units."
+        }
+      }
+    },
+    "AxonRingStatus": {
+      "type": "string",
+      "enum": ["active", "canary", "promoting", "standby", "danger", "rollback", "gated"],
+      "description": "Progressive delivery operational status for a deployment ring."
+    },
+    "AxonRingStageState": {
+      "type": "object",
+      "description": "Per-stage rollout status, traffic split percentage, badge, and accent override for a deployment ring.",
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/AxonRingStatus"
+        },
+        "trafficPercent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "0-100 percentage of traffic shifted to Green/Canary on this ring."
+        },
+        "badge": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Optional short stage pill badge override (e.g. \"10% GREEN\", \"100% GA\", \"ROLLED BACK\")."
+        },
+        "color": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Optional custom stroke/fill tint override for this stage."
+        }
+      }
+    },
+    "AxonRing": {
+      "type": "object",
+      "required": ["id", "label", "radius"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Unique deployment ring identifier."
+        },
+        "label": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Display label rendered on the ring callout pill (e.g. \"Ring 0 · Canary\")."
+        },
+        "subtitle": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Optional secondary cohort or SLA note."
+        },
+        "radius": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Outer radius in isometric grid units (e.g. 1.35, 2.55, 3.85)."
+        },
+        "innerRadius": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Optional inner radius in isometric grid units for an annular ring band."
+        },
+        "center": {
+          "type": "object",
+          "required": ["x", "y"],
+          "additionalProperties": false,
+          "description": "Optional isometric center coordinate (defaults to { x: 0, y: 0 }).",
+          "properties": {
+            "x": { "type": "number" },
+            "y": { "type": "number" }
+          }
+        },
+        "nodes": {
+          "$ref": "#/$defs/IdArray",
+          "description": "Optional node IDs logically belonging to this ring (highlighted on hover)."
+        },
+        "palette": {
+          "description": "Optional Risograph palette name.",
+          "anyOf": [
+            { "$ref": "#/$defs/BuiltInPaletteName" },
+            { "$ref": "#/$defs/BrandPaletteName" },
+            { "$ref": "#/$defs/NonEmptyString" }
+          ]
+        },
+        "color": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Optional custom accent CSS color override."
+        },
+        "borderStyle": {
+          "type": "string",
+          "enum": ["solid", "dashed", "dotted"],
+          "default": "dashed",
+          "description": "Ring rim stroke style."
+        },
+        "labelAngleDeg": {
+          "type": "number",
+          "description": "Optional callout pill angle in degrees around the isometric ellipse (0 = right, 90 = bottom, 180 = left, 270 = top)."
+        },
+        "trafficPercent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Optional default rollout/traffic percentage (0-100)."
+        },
+        "details": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Optional detailed description shown in the docked inspector on hover/click."
         }
       }
     }

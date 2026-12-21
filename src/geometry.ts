@@ -2,7 +2,9 @@ import type {
 	AxonNode,
 	AxonNodeShape,
 	AxonPipe,
+	AxonRing,
 	AxonShapeCount,
+	AxonStage,
 	AxonViewBox,
 	AxonViewBoxObject,
 	AxonZone,
@@ -120,11 +122,69 @@ export interface ZonePlateGeometry {
 	displayLabel: string;
 }
 
+export interface RingEllipseProjection {
+	/** Projected 2:1 isometric center coordinate */
+	center: IsoPoint;
+	/** Outer ellipse horizontal semi-axis (strict 2:1: rx = 2 * ry) */
+	rx: number;
+	/** Outer ellipse vertical semi-axis */
+	ry: number;
+	/** Inner ellipse horizontal semi-axis (0 when solid inner disk) */
+	innerRx: number;
+	/** Inner ellipse vertical semi-axis (0 when solid inner disk) */
+	innerRy: number;
+}
+
+export interface RingTrafficPaths {
+	/** Clamped 0–100 traffic split percentage */
+	percent: number;
+	/** Progress arc along the ring's outer isometric rim (empty at 0%, closed ellipse at 100%) */
+	arcPath: string;
+	/** Tinted directional sector wedge / annular slice (empty at 0%, full band at 100%) */
+	wedgePath: string;
+	/** Start point on the outer rim (12 o'clock / startAngleDeg) */
+	startPoint: IsoPoint | null;
+	/** End tip point on the outer rim for partial splits (0 < percent < 100) */
+	endPoint: IsoPoint | null;
+}
+
+export interface RingGeometry {
+	ring: AxonRing;
+	/** Projected 2:1 isometric center coordinate */
+	center: IsoPoint;
+	/** Outer ellipse horizontal semi-axis (rx = 2 * ry) */
+	rx: number;
+	/** Outer ellipse vertical semi-axis */
+	ry: number;
+	/** Inner ellipse horizontal semi-axis (0 when solid inner disk) */
+	innerRx: number;
+	/** Inner ellipse vertical semi-axis (0 when solid inner disk) */
+	innerRy: number;
+	/** Closed SVG path for the outer isometric ellipse rim */
+	outerRimPath: string;
+	/** Closed SVG path for the inner isometric ellipse rim (empty when solid inner disk) */
+	innerRimPath: string;
+	/** Closed annular band path (fill-rule="evenodd") or solid inner disk path */
+	bandPath: string;
+	/** Point on the outer rim where the ring callout pill anchors */
+	rimAnchor: IsoPoint;
+	/** Resolved callout pill angle in degrees (0 = right, 90 = bottom, 180 = left, 270 = top) */
+	labelAngleDeg: number;
+	/** Collision-free outer rim callout pill placement */
+	labelPlacement: PipeLabelPlacement;
+	/** Outer bounding box covering the ellipse rim and callout pill */
+	boundsRect: AxonRect;
+}
+
 /** Standard 2:1 isometric projection basis vectors */
 export const ISO_U_DX = 200;
 export const ISO_U_DY = 100;
 export const ISO_V_DX = -152;
 export const ISO_V_DY = 76;
+
+/** Exact 2:1 isometric ring scale per grid radius unit (average of U/V projection vectors: rx = 176, ry = 88) */
+export const ISO_RING_UNIT_RX = (ISO_U_DX + Math.abs(ISO_V_DX)) / 2;
+export const ISO_RING_UNIT_RY = (ISO_U_DY + ISO_V_DY) / 2;
 
 export const DEFAULT_NODE_WIDTH = 74;
 export const DEFAULT_NODE_HEIGHT = 28;
@@ -2500,6 +2560,399 @@ export function resolveZonePlates(
 	return results;
 }
 
+const DEFAULT_RING_LABEL_ANGLES = [52, 128, 90, 322, 218, 270] as const;
+const RING_LABEL_CANDIDATE_ANGLES = [
+	52, 128, 90, 322, 218, 270, 34, 146, 304, 236, 16, 164, 342, 198, 72, 108,
+] as const;
+
+/**
+ * Projects a concentric circle (and optional inner hole) on the isometric plane
+ * into exact 2:1 isometric ellipse semi-axes (`rx === 2 * ry`) centered at
+ * `projectIso(center.x, center.y)`.
+ */
+export function projectRingEllipse(
+	radius: number,
+	innerRadius?: number,
+	center?: { x: number; y: number },
+): RingEllipseProjection {
+	const projectedCenter = projectIso(center?.x ?? 0, center?.y ?? 0);
+	const safeRadius = Math.max(0.05, radius);
+	const safeInner =
+		innerRadius !== undefined && innerRadius > 0 && innerRadius < safeRadius
+			? innerRadius
+			: 0;
+	return {
+		center: projectedCenter,
+		rx: round2(safeRadius * ISO_RING_UNIT_RX),
+		ry: round2(safeRadius * ISO_RING_UNIT_RY),
+		innerRx: round2(safeInner * ISO_RING_UNIT_RX),
+		innerRy: round2(safeInner * ISO_RING_UNIT_RY),
+	};
+}
+
+/**
+ * Builds a closed SVG elliptical path composed of two 180° arcs (immune to
+ * single-arc start===end degeneracy).
+ */
+export function buildIsoEllipsePath(
+	cx: number,
+	cy: number,
+	rx: number,
+	ry: number,
+): string {
+	const xL = round2(cx - rx);
+	const xR = round2(cx + rx);
+	const cyR = round2(cy);
+	const rxR = round2(rx);
+	const ryR = round2(ry);
+	return `M ${xL} ${cyR} A ${rxR} ${ryR} 0 1 0 ${xR} ${cyR} A ${rxR} ${ryR} 0 1 0 ${xL} ${cyR} Z`;
+}
+
+/**
+ * Builds the annular band SVG path (outer ellipse + optional inner cutout for
+ * `fill-rule="evenodd"`) so concentric deployment rings nest cleanly without
+ * muddy stacked fills.
+ */
+export function buildRingBandPath(
+	center: IsoPoint,
+	rx: number,
+	ry: number,
+	innerRx = 0,
+	innerRy = 0,
+): string {
+	const outer = buildIsoEllipsePath(center.x, center.y, rx, ry);
+	if (innerRx > 0 && innerRy > 0) {
+		const inner = buildIsoEllipsePath(center.x, center.y, innerRx, innerRy);
+		return `${outer} ${inner}`;
+	}
+	return outer;
+}
+
+/**
+ * Builds exact SVG paths for a ring's traffic-split rim arc AND tinted
+ * directional sector wedge for any `trafficPercent` in `0..100`, cleanly
+ * handling `0%`, `1..99%`, and `100%` without degenerate SVG arc artifacts.
+ */
+export function buildRingTrafficPaths(
+	center: IsoPoint,
+	rx: number,
+	ry: number,
+	trafficPercent: number,
+	innerRx = 0,
+	innerRy = 0,
+	startAngleDeg = -90,
+): RingTrafficPaths {
+	const clamped = Number.isFinite(trafficPercent)
+		? Math.max(0, Math.min(100, trafficPercent))
+		: 0;
+
+	if (clamped <= 0.05) {
+		return {
+			percent: 0,
+			arcPath: "",
+			wedgePath: "",
+			startPoint: null,
+			endPoint: null,
+		};
+	}
+
+	const startRad = (startAngleDeg * Math.PI) / 180;
+	const startPoint: IsoPoint = {
+		x: round2(center.x + rx * Math.cos(startRad)),
+		y: round2(center.y + ry * Math.sin(startRad)),
+	};
+
+	if (clamped >= 99.95) {
+		return {
+			percent: 100,
+			arcPath: buildIsoEllipsePath(center.x, center.y, rx, ry),
+			wedgePath: buildRingBandPath(center, rx, ry, innerRx, innerRy),
+			startPoint,
+			endPoint: null,
+		};
+	}
+
+	const deltaRad = (clamped / 100) * Math.PI * 2;
+	const endRad = startRad + deltaRad;
+	const largeArc = clamped > 50 ? 1 : 0;
+	const rxR = round2(rx);
+	const ryR = round2(ry);
+
+	const endPoint: IsoPoint = {
+		x: round2(center.x + rx * Math.cos(endRad)),
+		y: round2(center.y + ry * Math.sin(endRad)),
+	};
+
+	const arcPath = `M ${startPoint.x} ${startPoint.y} A ${rxR} ${ryR} 0 ${largeArc} 1 ${endPoint.x} ${endPoint.y}`;
+
+	let wedgePath: string;
+	if (innerRx > 0 && innerRy > 0) {
+		const iRxR = round2(innerRx);
+		const iRyR = round2(innerRy);
+		const ix0 = round2(center.x + innerRx * Math.cos(startRad));
+		const iy0 = round2(center.y + innerRy * Math.sin(startRad));
+		const ix1 = round2(center.x + innerRx * Math.cos(endRad));
+		const iy1 = round2(center.y + innerRy * Math.sin(endRad));
+		wedgePath = [
+			`M ${startPoint.x} ${startPoint.y}`,
+			`A ${rxR} ${ryR} 0 ${largeArc} 1 ${endPoint.x} ${endPoint.y}`,
+			`L ${ix1} ${iy1}`,
+			`A ${iRxR} ${iRyR} 0 ${largeArc} 0 ${ix0} ${iy0}`,
+			"Z",
+		].join(" ");
+	} else {
+		wedgePath = [
+			`M ${round2(center.x)} ${round2(center.y)}`,
+			`L ${startPoint.x} ${startPoint.y}`,
+			`A ${rxR} ${ryR} 0 ${largeArc} 1 ${endPoint.x} ${endPoint.y}`,
+			"Z",
+		].join(" ");
+	}
+
+	return {
+		percent: round2(clamped),
+		arcPath,
+		wedgePath,
+		startPoint,
+		endPoint,
+	};
+}
+
+/**
+ * Estimates crisp SVG bounding dimensions for a ring's dual-compartment
+ * callout pill (ring label + stage status/traffic badge).
+ */
+export function estimateRingLabelSize(
+	label: string,
+	badgeText = "",
+): {
+	width: number;
+	height: number;
+	labelWidth: number;
+	badgeWidth: number;
+} {
+	const cleanLabel = label.trim();
+	const cleanBadge = badgeText.trim();
+	const labelWidth = Math.ceil(Math.max(52, cleanLabel.length * 6.0 + 18));
+	const badgeWidth =
+		cleanBadge.length > 0
+			? Math.ceil(Math.max(42, cleanBadge.length * 5.7 + 14))
+			: 0;
+	const gap = badgeWidth > 0 ? 4 : 0;
+	return {
+		width: labelWidth + badgeWidth + gap + 6,
+		height: 22,
+		labelWidth,
+		badgeWidth,
+	};
+}
+
+function evaluateRingRimLabelPosition(
+	center: IsoPoint,
+	rx: number,
+	ry: number,
+	angleDeg: number,
+	pillWidth: number,
+	pillHeight: number,
+): { rimAnchor: IsoPoint; point: IsoPoint; rect: AxonRect } {
+	const rad = (angleDeg * Math.PI) / 180;
+	const cosT = Math.cos(rad);
+	const sinT = Math.sin(rad);
+	const rimAnchor: IsoPoint = {
+		x: round2(center.x + rx * cosT),
+		y: round2(center.y + ry * sinT),
+	};
+	// Outward normal to the ellipse (x/rx)^2 + (y/ry)^2 = 1
+	const nxRaw = cosT / Math.max(1, rx);
+	const nyRaw = sinT / Math.max(1, ry);
+	const nLen = Math.hypot(nxRaw, nyRaw) || 1;
+	const nx = nxRaw / nLen;
+	const ny = nyRaw / nLen;
+
+	// Push outward far enough that the pill clears the outer rim stroke cleanly
+	const pushX = nx * (pillWidth * 0.24 + 14);
+	const pushY = ny * (pillHeight * 0.65 + 10);
+	const point: IsoPoint = {
+		x: round1(rimAnchor.x + pushX),
+		y: round1(rimAnchor.y + pushY),
+	};
+	const rect = makeCenteredRect(point, pillWidth, pillHeight);
+	return { rimAnchor, point, rect };
+}
+
+/**
+ * Computes full 2:1 isometric ellipse geometry, annular band path, non-overlapping
+ * outer rim callout anchor, and bounding box for a single `AxonRing`.
+ */
+export function computeRingGeometry(
+	ring: AxonRing,
+	ringIndex = 0,
+	obstaclePrisms: PrismGeometry[] = [],
+	placedLabelRects: AxonRect[] = [],
+	sampleBadgeText = "100% GREEN",
+): RingGeometry {
+	const { center, rx, ry, innerRx, innerRy } = projectRingEllipse(
+		ring.radius,
+		ring.innerRadius,
+		ring.center,
+	);
+	const outerRimPath = buildIsoEllipsePath(center.x, center.y, rx, ry);
+	const innerRimPath =
+		innerRx > 0 && innerRy > 0
+			? buildIsoEllipsePath(center.x, center.y, innerRx, innerRy)
+			: "";
+	const bandPath = buildRingBandPath(center, rx, ry, innerRx, innerRy);
+
+	const { width, height } = estimateRingLabelSize(ring.label, sampleBadgeText);
+
+	const defaultAngle =
+		DEFAULT_RING_LABEL_ANGLES[ringIndex % DEFAULT_RING_LABEL_ANGLES.length];
+	const explicitAngle = ring.labelAngleDeg;
+
+	let chosenAngle = explicitAngle ?? defaultAngle;
+	let chosen = evaluateRingRimLabelPosition(
+		center,
+		rx,
+		ry,
+		chosenAngle,
+		width,
+		height,
+	);
+
+	if (explicitAngle === undefined) {
+		const obstacleRects = obstaclePrisms.flatMap((prism) =>
+			computeNodeObstacleRects(prism, 6),
+		);
+		const candidates = [
+			defaultAngle,
+			...RING_LABEL_CANDIDATE_ANGLES.filter((a) => a !== defaultAngle),
+		];
+		let bestScore = Number.POSITIVE_INFINITY;
+
+		for (let i = 0; i < candidates.length; i += 1) {
+			const angle = candidates[i];
+			const evalPos = evaluateRingRimLabelPosition(
+				center,
+				rx,
+				ry,
+				angle,
+				width,
+				height,
+			);
+			let penalty = i * 4;
+
+			for (const obs of obstacleRects) {
+				const overlap = rectIntersectionArea(evalPos.rect, obs);
+				if (overlap > 0) {
+					penalty += 10000 + overlap * 12;
+				}
+			}
+			const padded = inflateRect(evalPos.rect, 6);
+			for (const placed of placedLabelRects) {
+				const overlap = rectIntersectionArea(padded, placed);
+				if (overlap > 0) {
+					penalty += 12000 + overlap * 14;
+				}
+			}
+
+			if (penalty < bestScore) {
+				bestScore = penalty;
+				chosenAngle = angle;
+				chosen = evalPos;
+				if (penalty === 0) break;
+			}
+		}
+	}
+
+	const minX = Math.min(center.x - rx - 10, chosen.rect.x - 6);
+	const maxX = Math.max(center.x + rx + 10, chosen.rect.x + chosen.rect.width + 6);
+	const minY = Math.min(center.y - ry - 10, chosen.rect.y - 6);
+	const maxY = Math.max(
+		center.y + ry + 10,
+		chosen.rect.y + chosen.rect.height + 6,
+	);
+
+	return {
+		ring,
+		center,
+		rx,
+		ry,
+		innerRx,
+		innerRy,
+		outerRimPath,
+		innerRimPath,
+		bandPath,
+		rimAnchor: chosen.rimAnchor,
+		labelAngleDeg: chosenAngle,
+		labelPlacement: {
+			point: chosen.point,
+			rect: chosen.rect,
+			width,
+			height,
+		},
+		boundsRect: {
+			x: round1(minX),
+			y: round1(minY),
+			width: round1(maxX - minX),
+			height: round1(maxY - minY),
+		},
+	};
+}
+
+/**
+ * Resolves all concentric isometric deployment rings for a spec, assigning
+ * non-overlapping callout anchors and sorting from largest outer radius to
+ * smallest inner radius so inner rings paint cleanly on top.
+ */
+export function resolveRingGeometries(
+	rings: AxonRing[] | undefined,
+	obstaclePrisms: PrismGeometry[] = [],
+	stages?: AxonStage[],
+): RingGeometry[] {
+	if (!rings || rings.length === 0) return [];
+
+	const placedLabelRects: AxonRect[] = [];
+	const results: RingGeometry[] = [];
+
+	rings.forEach((ring, idx) => {
+		let longestBadge =
+			ring.trafficPercent !== undefined
+				? `${Math.round(ring.trafficPercent)}% CANARY`
+				: "STANDBY";
+		if (stages) {
+			for (const stage of stages) {
+				const st = stage.rings?.[ring.id];
+				if (!st) continue;
+				const candidate =
+					st.badge ??
+					(st.trafficPercent !== undefined
+						? `${Math.round(st.trafficPercent)}% ${(st.status ?? "active").toUpperCase()}`
+						: (st.status ?? "standby").toUpperCase());
+				if (candidate.length > longestBadge.length) {
+					longestBadge = candidate;
+				}
+			}
+		}
+
+		const geom = computeRingGeometry(
+			ring,
+			idx,
+			obstaclePrisms,
+			placedLabelRects,
+			longestBadge,
+		);
+		placedLabelRects.push(geom.labelPlacement.rect);
+		results.push(geom);
+	});
+
+	// Largest outer radius first so smaller inner rings paint cleanly on top
+	results.sort((a, b) => {
+		if (Math.abs(b.rx - a.rx) > 1e-6) return b.rx - a.rx;
+		return a.ring.id.localeCompare(b.ring.id);
+	});
+	return results;
+}
+
 /**
  * Expands an auto-computed SVG viewBox to cleanly encompass extra bounding boxes
  * (such as elevated redirect arcs or resolved pipe labels) without clipping.
@@ -2531,15 +2984,17 @@ export function expandViewBoxForRects(
 }
 
 /**
- * Computes a clean bounding viewBox from all nodes including badges, subtitles,
- * cast shadows, and breathing room for redirect arcs.
+ * Computes a clean bounding viewBox from all nodes and optional deployment rings,
+ * including badges, subtitles, cast shadows, ring ellipses, and outer rim label margins.
  */
 export function computeAutoViewBox(
 	nodes: AxonNode[],
 	paddingX = 116,
 	paddingY = 96,
+	rings?: AxonRing[],
 ): AxonViewBoxObject {
-	if (nodes.length === 0) {
+	const hasRings = Boolean(rings && rings.length > 0);
+	if (nodes.length === 0 && !hasRings) {
 		return { x: 0, y: 0, width: 960, height: 560 };
 	}
 
@@ -2567,6 +3022,17 @@ export function computeAutoViewBox(
 		maxY = Math.max(maxY, center.y + bottomReach);
 	}
 
+	if (rings && rings.length > 0) {
+		const ringGeoms = resolveRingGeometries(rings);
+		for (const geom of ringGeoms) {
+			const r = geom.boundsRect;
+			minX = Math.min(minX, r.x - 16);
+			maxX = Math.max(maxX, r.x + r.width + 16);
+			minY = Math.min(minY, r.y - 14);
+			maxY = Math.max(maxY, r.y + r.height + 14);
+		}
+	}
+
 	let width = Math.ceil(maxX - minX + paddingX * 2);
 	let height = Math.ceil(maxY - minY + paddingY * 2);
 	let x = Math.floor(minX - paddingX);
@@ -2590,14 +3056,15 @@ export function computeAutoViewBox(
 }
 
 /**
- * Parses an explicit viewBox string or object, or auto-computes one from nodes.
+ * Parses an explicit viewBox string or object, or auto-computes one from nodes and optional rings.
  */
 export function resolveViewBox(
 	viewBox: AxonViewBox | undefined,
 	nodes: AxonNode[],
+	rings?: AxonRing[],
 ): AxonViewBoxObject {
 	if (!viewBox) {
-		return computeAutoViewBox(nodes);
+		return computeAutoViewBox(nodes, 116, 96, rings);
 	}
 
 	if (typeof viewBox === "string") {
@@ -2618,7 +3085,7 @@ export function resolveViewBox(
 				height: parts[3],
 			};
 		}
-		return computeAutoViewBox(nodes);
+		return computeAutoViewBox(nodes, 116, 96, rings);
 	}
 
 	return {

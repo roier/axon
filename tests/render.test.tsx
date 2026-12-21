@@ -12,8 +12,8 @@ import {
 } from "../src/index.js";
 
 describe("AxonMap React SSR rendering", () => {
-	it("renders all 4 built-in example specs cleanly via renderToStaticMarkup", () => {
-		expect(AXON_EXAMPLES).toHaveLength(4);
+	it("renders all 5 built-in example specs cleanly via renderToStaticMarkup", () => {
+		expect(AXON_EXAMPLES).toHaveLength(5);
 		for (const example of AXON_EXAMPLES) {
 			const html = renderToStaticMarkup(
 				createElement(AxonMap, { spec: example.spec }),
@@ -31,9 +31,13 @@ describe("AxonMap React SSR rendering", () => {
 				expect(html).toContain(node.title);
 			}
 
-			// Every stage tab is rendered
+			// Every stage tab is rendered (accounting for HTML entity escaping of &, <, >)
 			for (const stage of example.spec.stages) {
-				expect(html).toContain(stage.label);
+				const escapedLabel = stage.label
+					.replace(/&/g, "&amp;")
+					.replace(/</g, "&lt;")
+					.replace(/>/g, "&gt;");
+				expect(html).toContain(escapedLabel);
 			}
 		}
 	});

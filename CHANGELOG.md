@@ -4,6 +4,18 @@ All notable changes to **@roier/axon** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.0] — 2026-12-21
+
+### Added
+- **Ring Deployment Map Topology Primitive (`rings`, `AxonRing`, `AxonRingStageState`, `AxonRingStatus`)**:
+  - Added first-class declarative concentric deployment ring schema across `src/types.ts`, `src/validate.ts`, `src/builder.ts` (`.ring()` on `createAxonBuilder()` + `rings` on `defineAxonSpec()`), `axon.schema.json`, `@roier/axon`, and `@roier/axon/core`.
+  - Implemented true `2:1` isometric concentric ellipse projection (`projectRingEllipse()`, `buildIsoEllipsePath()`, `buildRingBandPath()`, `buildRingTrafficPaths()`, `computeRingGeometry()`, `resolveRingGeometries()`) in `src/geometry.ts`:
+    - Annular floor bands using `fill-rule="evenodd"` so nested rings layer without muddy fills.
+    - Non-degenerate traffic-split rim arcs and directional sector wedges cleanly handling `0%`, `1..99%`, and `100%`.
+    - Collision-free staggered outer rim callout pills (`labelAngleDeg` override supported) and expanded `computeAutoViewBox()` / `computeStableViewBox()` so rings and pills never clip.
+  - Added `.axon-rings-layer` rendering beneath pipes and prisms (ordered outermost-to-innermost) in both `<AxonMap />` (`src/AxonMapCore.tsx` + `src/axon.css`) and `renderStaticSvg()` (`src/renderStaticSvg.ts`), featuring WCAG AA (`>= 4.5:1`) dual-compartment status/traffic pills across `light`, `dark`, and `print` themes, exponential ease-out sonar & rollback cutback pulses (`prefers-reduced-motion: reduce` safe), stationary hover hitboxes, node spotlighting, keyboard accessibility, and docked inspector telemetry.
+  - Added built-in 3-ring, 4-stage showcase example `examples/ring-deployment.yaml` (`RING_DEPLOYMENT_YAML`, `ringDeploymentSpec`, `AXON_EXAMPLES` entry `id: "ring-deployment"`).
+
 ## [1.11.0] — 2026-12-20
 
 ### Added
