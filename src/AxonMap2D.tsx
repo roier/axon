@@ -899,7 +899,7 @@ export function AxonMap2D({
 									<text
 										key={lane.label}
 										x={lane.x}
-										y={lane.y + 4}
+										y={lane.y - 8}
 										textAnchor="end"
 										fontFamily={SVG_MONO_FONT}
 										fontSize="11"

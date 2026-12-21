@@ -2491,16 +2491,18 @@
 	font-size: 0.875rem;
 	line-height: 1.45;
 	color: var(--axon-ink);
-	max-width: 72ch;
-	flex: 1 1 280px;
+	max-width: 62ch;
+	flex: 1 1 260px;
 }
 
 .axon-2d-stage-pills {
-	display: inline-flex;
+	display: flex;
 	align-items: center;
 	gap: 6px;
 	flex-wrap: wrap;
-	flex-shrink: 0;
+	max-width: 100%;
+	min-width: 0;
+	flex-shrink: 1;
 }
 
 .axon-2d-stage-pill {
@@ -2833,7 +2835,7 @@
 	font-size: 0.84rem;
 	line-height: 1.5;
 	color: var(--axon-ink-soft);
-	max-width: 72ch;
+	max-width: 62ch;
 }
 
 @media (max-width: 520px) {

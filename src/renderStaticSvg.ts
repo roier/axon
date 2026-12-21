@@ -554,7 +554,7 @@ function renderStaticSvg2D(
 				: "#59463D";
 	const lanesSvg = layout.lanes.map(
 		(lane) =>
-			`<text x="${lane.x}" y="${lane.y + 4}" text-anchor="end" font-family="${escapeXml(SVG_MONO_FONT)}" font-size="11" font-weight="600" fill="${escapeXml(laneColor)}" class="axon-2d-lane-label">${escapeXml(lane.label)}</text>`,
+			`<text x="${lane.x}" y="${lane.y - 8}" text-anchor="end" font-family="${escapeXml(SVG_MONO_FONT)}" font-size="11" font-weight="600" fill="${escapeXml(laneColor)}" class="axon-2d-lane-label">${escapeXml(lane.label)}</text>`,
 	);
 
 	const orderedPipes = [
