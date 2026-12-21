@@ -1,0 +1,388 @@
+title: Closed-Loop Software Factory (2D)
+subtitle: Executable specs drive parallel agent lanes and shadow traffic verification
+projection: 2d
+nodes:
+  - id: specs
+    title: Specs
+    subtitle: Executable contracts
+    palette: cobalt
+    kind: emphasis
+    x: 0
+    y: 1
+    width: 118
+    height: 152
+    details: Versioned behavioral specifications defining invariants, edge cases, and regression assertions claimed by autonomous agents.
+    metrics:
+      Contract Suite: 1,420 specs
+      Pass Rate: 99.8%
+  - id: a1-claim
+    title: Claim
+    palette: emerald
+    kind: box
+    lane: agent 1
+    x: 1.5
+    y: 0
+    details: Agent 1 leases an open failing spec from the shared message board with optimistic lock ownership.
+  - id: a1-code
+    title: Code
+    palette: emerald
+    kind: box
+    lane: agent 1
+    x: 2.25
+    y: 0
+    details: Writes a minimal, idiomatic patch scoped exclusively to the claimed spec contract.
+  - id: a1-check
+    title: Check
+    palette: emerald
+    kind: box
+    lane: agent 1
+    x: 3.0
+    y: 0
+    details: Runs deterministic compiler, unit, and property test suites against the candidate patch.
+  - id: a1-review
+    title: Review
+    palette: emerald
+    kind: box
+    lane: agent 1
+    x: 3.75
+    y: 0
+    details: Automated diff audit validates invariants, benchmarks, and zero unintended API surface drift.
+  - id: a2-claim
+    title: Claim
+    palette: emerald
+    kind: box
+    lane: agent 2
+    x: 1.5
+    y: 1
+    details: Agent 2 claims an independent failing spec concurrently in an isolated workspace.
+  - id: a2-code
+    title: Code
+    palette: emerald
+    kind: box
+    lane: agent 2
+    x: 2.25
+    y: 1
+    details: Implements fix for the claimed defect while keeping memory and latency budgets intact.
+  - id: a2-check
+    title: Check
+    palette: emerald
+    kind: box
+    lane: agent 2
+    x: 3.0
+    y: 1
+    details: Executes full contract suite; any assertion mismatch triggers an immediate in-lane rework loop.
+  - id: a2-review
+    title: Review
+    palette: emerald
+    kind: box
+    lane: agent 2
+    x: 3.75
+    y: 1
+    details: Verifies clean patch convergence before promoting to main.
+  - id: an-claim
+    title: Claim
+    palette: emerald
+    kind: box
+    lane: agent N
+    x: 1.5
+    y: 2
+    details: Additional horizontal worker lanes scale out automatically whenever backlog depth rises.
+  - id: an-code
+    title: Code
+    palette: emerald
+    kind: box
+    lane: agent N
+    x: 2.25
+    y: 2
+    details: Authors parallel patch in a dedicated worktree with zero shared mutable state.
+  - id: an-check
+    title: Check
+    palette: emerald
+    kind: box
+    lane: agent N
+    x: 3.0
+    y: 2
+    details: Runs isolated fast verification suite prior to peer review.
+  - id: an-review
+    title: Review
+    palette: emerald
+    kind: box
+    lane: agent N
+    x: 3.75
+    y: 2
+    details: Signs off passing diff for fast-forward merge into main.
+  - id: main
+    title: main
+    palette: ink
+    kind: milestone
+    x: 4.7
+    y: 1
+    width: 82
+    height: 40
+    details: Continuously green trunk branch triggering instant shadow-traffic verification builds.
+    metrics:
+      Merge Queue: Green
+      Build Time: 18s
+  - id: run-build
+    title: Run latest build
+    palette: vermilion
+    kind: box
+    x: 5.95
+    y: 0
+    details: Compiles and boots the newest trunk artifact inside an isolated shadow sandbox.
+  - id: replay-traffic
+    title: Replay traffic
+    palette: vermilion
+    kind: box
+    x: 5.95
+    y: 1
+    details: Replays sampled production requests and diffs every byte of output against the baseline.
+    metrics:
+      Sample Rate: 100k req/hr
+      Diff Precision: Exact
+  - id: save-spec
+    title: Save failing spec
+    palette: vermilion
+    kind: box
+    x: 5.95
+    y: 2
+    details: Minimizes any behavioral divergence into a deterministic reproducer and commits it back to Specs.
+zones:
+  - id: fix-zone
+    label: Fix
+    subtitle: Parallel lanes
+    banner: Agents claim tasks on a shared message board
+    legend: true
+    nodes:
+      - a1-claim
+      - a1-code
+      - a1-check
+      - a1-review
+      - a2-claim
+      - a2-code
+      - a2-check
+      - a2-review
+      - an-claim
+      - an-code
+      - an-check
+      - an-review
+    palette: emerald
+    borderStyle: solid
+  - id: find-zone
+    label: Find
+    subtitle: Shadow verifier
+    legend: true
+    nodes:
+      - run-build
+      - replay-traffic
+      - save-spec
+    palette: vermilion
+    borderStyle: solid
+pipes:
+  - id: specs-a1
+    from: specs
+    to: a1-claim
+    curve: orthogonal
+  - id: specs-a2
+    from: specs
+    to: a2-claim
+    curve: orthogonal
+  - id: specs-an
+    from: specs
+    to: an-claim
+    curve: orthogonal
+  - id: a1-1
+    from: a1-claim
+    to: a1-code
+    curve: orthogonal
+  - id: a1-2
+    from: a1-code
+    to: a1-check
+    curve: orthogonal
+  - id: a1-3
+    from: a1-check
+    to: a1-review
+    curve: orthogonal
+  - id: a1-rework
+    from: a1-check
+    to: a1-code
+    curve: rework
+  - id: a2-1
+    from: a2-claim
+    to: a2-code
+    curve: orthogonal
+  - id: a2-2
+    from: a2-code
+    to: a2-check
+    curve: orthogonal
+  - id: a2-3
+    from: a2-check
+    to: a2-review
+    curve: orthogonal
+  - id: a2-rework
+    from: a2-check
+    to: a2-code
+    curve: rework
+  - id: an-1
+    from: an-claim
+    to: an-code
+    curve: orthogonal
+  - id: an-2
+    from: an-code
+    to: an-check
+    curve: orthogonal
+  - id: an-3
+    from: an-check
+    to: an-review
+    curve: orthogonal
+  - id: a1-main
+    from: a1-review
+    to: main
+    curve: orthogonal
+  - id: a2-main
+    from: a2-review
+    to: main
+    curve: orthogonal
+  - id: an-main
+    from: an-review
+    to: main
+    curve: orthogonal
+  - id: main-find
+    from: main
+    to: run-build
+    curve: orthogonal
+  - id: find-1
+    from: run-build
+    to: replay-traffic
+    curve: orthogonal
+  - id: find-2
+    from: replay-traffic
+    to: save-spec
+    curve: orthogonal
+  - id: spec-feedback
+    from: save-spec
+    to: specs
+    label: New failing spec
+    curve: arc
+stages:
+  - id: claim-and-code
+    label: 01 Claim & Code
+    headline: Parallel agents claim open specs and write isolated fixes
+    summary: Multiple autonomous lanes pull independent contracts from the shared Specs board and author patches concurrently without merge contention.
+    caption: Parallel agent lanes claim open specs from the shared board and write isolated patches.
+    activeNodes:
+      - specs
+      - a1-claim
+      - a1-code
+      - a2-claim
+      - a2-code
+      - an-claim
+      - an-code
+    standbyNodes:
+      - a1-check
+      - a1-review
+      - a2-check
+      - a2-review
+      - an-check
+      - an-review
+      - main
+      - run-build
+      - replay-traffic
+      - save-spec
+    activePipes:
+      - specs-a1
+      - specs-a2
+      - specs-an
+      - a1-1
+      - a2-1
+      - an-1
+  - id: check-and-rework
+    label: 02 Check & Rework
+    headline: Failing checks loop back inside the lane until tests and review pass
+    summary: Every patch executes deterministic verification; failures bounce back along the dotted rework arc inside the same lane while passing work proceeds to review.
+    caption: Failing checks trigger an immediate dotted rework loop until every invariant passes review.
+    activeNodes:
+      - a1-code
+      - a1-check
+      - a1-review
+      - a2-code
+      - a2-check
+      - a2-review
+      - an-code
+      - an-check
+      - an-review
+    standbyNodes:
+      - specs
+      - a1-claim
+      - a2-claim
+      - an-claim
+      - main
+      - run-build
+      - replay-traffic
+      - save-spec
+    activePipes:
+      - a1-2
+      - a1-rework
+      - a1-3
+      - a2-2
+      - a2-rework
+      - a2-3
+      - an-2
+      - an-3
+  - id: merge-and-replay
+    label: 03 Merge & Replay
+    headline: Verified fixes land on main and shadow traffic replays against the latest build
+    summary: Reviewed patches merge cleanly to main, triggering the Find harness to compile the newest artifact and replay real production traffic.
+    caption: Reviewed patches merge to main, kicking off a fresh shadow build and live traffic replay.
+    activeNodes:
+      - a1-review
+      - a2-review
+      - an-review
+      - main
+      - run-build
+      - replay-traffic
+    standbyNodes:
+      - specs
+      - a1-claim
+      - a1-code
+      - a1-check
+      - a2-claim
+      - a2-code
+      - a2-check
+      - an-claim
+      - an-code
+      - an-check
+      - save-spec
+    activePipes:
+      - a1-main
+      - a2-main
+      - an-main
+      - main-find
+      - find-1
+  - id: close-the-loop
+    label: 04 Close Loop
+    headline: Any shadow divergence becomes a new failing spec feeding the next cycle
+    summary: Whenever traffic replay uncovers a subtle edge case, the verifier minimizes it into a deterministic failing spec and feeds it straight back to Specs.
+    caption: Every edge case caught during shadow replay is saved as a new failing spec, closing the loop.
+    activeNodes:
+      - replay-traffic
+      - save-spec
+      - specs
+    standbyNodes:
+      - a1-claim
+      - a1-code
+      - a1-check
+      - a1-review
+      - a2-claim
+      - a2-code
+      - a2-check
+      - a2-review
+      - an-claim
+      - an-code
+      - an-check
+      - an-review
+      - main
+      - run-build
+    activePipes:
+      - find-2
+      - spec-feedback

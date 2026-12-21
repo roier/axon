@@ -12,6 +12,21 @@ export {
 	type FromDockerComposeOptions,
 } from "./compose.js";
 export { AxonMap, RISOGRAPH_PALETTES } from "./AxonMap.js";
+export { AxonMap2D, type AxonMap2DProps } from "./AxonMap2D.js";
+export { AxonBenchmark } from "./AxonBenchmark.js";
+export {
+	clampBenchmarkPct,
+	computeBenchmarkBarTiming,
+	resolveBenchmarkSeriesColors,
+	splitHeadlineHighlight,
+	type AxonBenchmarkGroup,
+	type AxonBenchmarkProps,
+	type AxonBenchmarkRow,
+	type AxonBenchmarkSeries,
+	type AxonBenchmarkSpec,
+	type BenchmarkBarTiming,
+	type BenchmarkSeriesResolvedColors,
+} from "./benchmark.js";
 export {
 	AxonArchitect,
 	type AxonArchitectPromptPreset,
@@ -76,11 +91,13 @@ export {
 } from "./builder.js";
 export {
 	AXON_EXAMPLES,
+	CLOSED_LOOP_FACTORY_2D_YAML,
 	EDGE_CACHING_YAML,
 	EVENT_CHECKOUT_JSON,
 	HEADLESS_MIGRATION_YAML,
 	KUBERNETES_MESH_YAML,
 	RING_DEPLOYMENT_YAML,
+	closedLoopFactory2dSpec,
 	edgeCachingSpec,
 	eventCheckoutSpec,
 	headlessMigrationSpec,
@@ -88,6 +105,30 @@ export {
 	ringDeploymentSpec,
 	type AxonExampleEntry,
 } from "./examples.js";
+export {
+	GRID2D_X_STEP,
+	GRID2D_Y_STEP,
+	PIPE2D_CORNER_RADIUS,
+	buildRounded2DPath,
+	compute2DLanes,
+	compute2DLayout,
+	compute2DNodeSize,
+	compute2DPipeRoute,
+	compute2DViewBox,
+	compute2DZones,
+	project2D,
+	resolve2DPipeLabels,
+	sample2DWaypoints,
+	type Lane2DGeometry,
+	type Layout2DResult,
+	type Node2DGeometry,
+	type Pipe2DLabelPlacement,
+	type Pipe2DRouteGeometry,
+	type Point2D,
+	type PortSide2D,
+	type Rect2D,
+	type Zone2DGeometry,
+} from "./geometry2d.js";
 export {
 	DEFAULT_NODE_HEIGHT,
 	DEFAULT_NODE_WIDTH,
@@ -225,14 +266,17 @@ export type {
 	AxonMapProps,
 	AxonMetricTone,
 	AxonNode,
+	AxonNodeKind,
 	AxonNodeShape,
 	AxonNodeStatus,
 	AxonPacketShape,
 	AxonPaletteName,
 	AxonParseResult,
 	AxonPipe,
+	AxonPipeCurve,
 	AxonPipeKind,
 	AxonPipeTransport,
+	AxonProjection,
 	AxonRing,
 	AxonRingBorderStyle,
 	AxonRingStageState,

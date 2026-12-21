@@ -98,7 +98,21 @@ await Promise.all([
 		minify: false,
 	}),
 
-	// 7. Emit TypeScript declarations directly via native tsgo (no npx wrapper)
+	// 7. Bundle standalone racing benchmark comparison component (ZERO yaml, React externalized)
+	build({
+		entryPoints: [resolve(rootDir, "src/benchmarkEntry.ts")],
+		outfile: resolve(distDir, "benchmark.mjs"),
+		bundle: true,
+		format: "esm",
+		platform: "neutral",
+		target: "es2022",
+		jsx: "automatic",
+		external: ["react", "react-dom", "react/jsx-runtime"],
+		sourcemap: true,
+		minify: false,
+	}),
+
+	// 8. Emit TypeScript declarations directly via native tsgo (no npx wrapper)
 	execFileAsync(
 		tsgoBin,
 		["--emitDeclarationOnly", "--declaration", "--declarationDir", distDir],
@@ -121,7 +135,10 @@ const architectSize = (
 	statSync(resolve(distDir, "architect.mjs")).size / 1024
 ).toFixed(1);
 const liveSize = (statSync(resolve(distDir, "live.mjs")).size / 1024).toFixed(1);
+const benchmarkSize = (
+	statSync(resolve(distDir, "benchmark.mjs")).size / 1024
+).toFixed(1);
 const cssSize = (statSync(resolve(distDir, "axon.css")).size / 1024).toFixed(1);
 console.log(
-	`Built @roier/axon -> dist/index.mjs (${jsSize} KiB), dist/core.mjs (${coreSize} KiB), dist/renderStaticSvg.mjs (${svgSize} KiB), dist/compose.mjs (${composeSize} KiB), dist/architect.mjs (${architectSize} KiB), dist/live.mjs (${liveSize} KiB), dist/axon.css (${cssSize} KiB)`,
+	`Built @roier/axon -> dist/index.mjs (${jsSize} KiB), dist/core.mjs (${coreSize} KiB), dist/benchmark.mjs (${benchmarkSize} KiB), dist/renderStaticSvg.mjs (${svgSize} KiB), dist/compose.mjs (${composeSize} KiB), dist/architect.mjs (${architectSize} KiB), dist/live.mjs (${liveSize} KiB), dist/axon.css (${cssSize} KiB)`,
 );

@@ -7,12 +7,15 @@ import type {
 	AxonDestroyEffect,
 	AxonMetricTone,
 	AxonNode,
+	AxonNodeKind,
 	AxonNodeShape,
 	AxonPacketShape,
 	AxonParseResult,
 	AxonPipe,
+	AxonPipeCurve,
 	AxonPipeKind,
 	AxonPipeTransport,
+	AxonProjection,
 	AxonRing,
 	AxonRingBorderStyle,
 	AxonRingStageState,
@@ -30,6 +33,7 @@ import type {
 	RisographPalette,
 } from "./types.js";
 
+const VALID_PROJECTIONS = new Set<AxonProjection>(["iso", "2d"]);
 const VALID_NODE_SHAPES = new Set<AxonNodeShape>([
 	"cube",
 	"cylinder",
@@ -37,7 +41,19 @@ const VALID_NODE_SHAPES = new Set<AxonNodeShape>([
 	"shard",
 	"cluster",
 ]);
+const VALID_NODE_KINDS = new Set<AxonNodeKind>([
+	"box",
+	"pill",
+	"milestone",
+	"emphasis",
+]);
 const VALID_PIPE_KINDS = new Set<AxonPipeKind>(["flow", "redirect", "sync"]);
+const VALID_PIPE_CURVES = new Set<AxonPipeCurve>([
+	"orthogonal",
+	"elbow",
+	"arc",
+	"rework",
+]);
 const VALID_PIPE_TRANSPORTS = new Set<AxonPipeTransport>([
 	"tcp",
 	"udp",
@@ -408,6 +424,29 @@ function validateNodes(
 			shape = raw.shape.trim() as AxonNodeShape;
 		}
 
+		let kind: AxonNodeKind | undefined;
+		if (raw.kind !== undefined) {
+			if (
+				typeof raw.kind !== "string" ||
+				!VALID_NODE_KINDS.has(raw.kind.trim() as AxonNodeKind)
+			) {
+				return {
+					error: `Invalid node "${id}": "kind" must be "box", "pill", "milestone", or "emphasis".`,
+				};
+			}
+			kind = raw.kind.trim() as AxonNodeKind;
+		}
+
+		let lane: string | undefined;
+		if (raw.lane !== undefined) {
+			if (!isNonEmptyString(raw.lane)) {
+				return {
+					error: `Invalid node "${id}": "lane" must be a non-empty string.`,
+				};
+			}
+			lane = raw.lane.trim();
+		}
+
 		let count: AxonShapeCount | undefined;
 		if (raw.count !== undefined) {
 			if (
@@ -451,6 +490,8 @@ function validateNodes(
 			badge: isNonEmptyString(raw.badge) ? raw.badge.trim() : undefined,
 			palette: paletteName,
 			shape,
+			kind,
+			lane,
 			count,
 			x: raw.x,
 			y: raw.y,
@@ -512,6 +553,18 @@ function validatePipes(
 					error: `Invalid pipe "${id}": "kind" must be "flow", "redirect", or "sync".`,
 				};
 			}
+		}
+		let curve: AxonPipeCurve | undefined;
+		if (raw.curve !== undefined) {
+			if (
+				typeof raw.curve !== "string" ||
+				!VALID_PIPE_CURVES.has(raw.curve.trim() as AxonPipeCurve)
+			) {
+				return {
+					error: `Invalid pipe "${id}": "curve" must be "orthogonal", "elbow", "arc", or "rework".`,
+				};
+			}
+			curve = raw.curve.trim() as AxonPipeCurve;
 		}
 		let transport: AxonPipeTransport | undefined;
 		if (raw.transport !== undefined) {
@@ -601,6 +654,7 @@ function validatePipes(
 			to: raw.to.trim(),
 			label: isNonEmptyString(raw.label) ? raw.label.trim() : undefined,
 			kind: (raw.kind as AxonPipeKind | undefined) ?? "flow",
+			curve,
 			transport,
 			packetIntervalMs: raw.packetIntervalMs,
 			packetDurationMs: raw.packetDurationMs,
@@ -874,12 +928,19 @@ function validateStages(
 			}
 		}
 
+		if (raw.caption !== undefined && !isNonEmptyString(raw.caption)) {
+			return {
+				error: `Invalid stage "${id}": "caption" must be a non-empty string.`,
+			};
+		}
+
 		stageIds.add(id);
 		stages.push({
 			id,
 			label: raw.label.trim(),
 			headline: raw.headline.trim(),
 			summary: raw.summary.trim(),
+			caption: isNonEmptyString(raw.caption) ? raw.caption.trim() : undefined,
 			activeNodes: activeNodes.ids ?? [],
 			standbyNodes: standbyNodes.ids,
 			legacyNodes: legacyNodes.ids,
@@ -1034,6 +1095,18 @@ function validateZones(
 			}
 		}
 
+		if (raw.banner !== undefined && !isNonEmptyString(raw.banner)) {
+			return {
+				error: `Invalid zone "${id}": "banner" must be a non-empty string.`,
+			};
+		}
+
+		if (raw.legend !== undefined && typeof raw.legend !== "boolean") {
+			return {
+				error: `Invalid zone "${id}": "legend" must be a boolean.`,
+			};
+		}
+
 		zoneIds.add(id);
 		zones.push({
 			id,
@@ -1046,6 +1119,8 @@ function validateZones(
 			shape,
 			cornerRadius: raw.cornerRadius,
 			padding: raw.padding,
+			banner: isNonEmptyString(raw.banner) ? raw.banner.trim() : undefined,
+			legend: raw.legend,
 		});
 	}
 
@@ -1280,6 +1355,19 @@ export function validateAxonSpec(raw: unknown): AxonParseResult {
 		return { error: 'Spec requires a non-empty "title" string.' };
 	}
 
+	let projection: AxonProjection | undefined;
+	if (raw.projection !== undefined) {
+		if (
+			typeof raw.projection !== "string" ||
+			!VALID_PROJECTIONS.has(raw.projection.trim() as AxonProjection)
+		) {
+			return {
+				error: `Invalid "projection": expected "iso" or "2d" (received "${String(raw.projection)}").`,
+			};
+		}
+		projection = raw.projection.trim() as AxonProjection;
+	}
+
 	const vbCheck = validateViewBox(raw.viewBox);
 	if (vbCheck.error) return { error: vbCheck.error };
 
@@ -1336,6 +1424,7 @@ export function validateAxonSpec(raw: unknown): AxonParseResult {
 			subtitle: isNonEmptyString(raw.subtitle)
 				? raw.subtitle.trim()
 				: undefined,
+			projection,
 			viewBox: vbCheck.viewBox,
 			theme: themeCheck.theme,
 			animation: animCheck.animation,

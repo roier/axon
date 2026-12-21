@@ -4,6 +4,20 @@ All notable changes to **@roier/axon** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.13.0] — 2026-12-21
+
+### Added
+- **2D Editorial Flow Mode (`projection: "2d"`, `AxonMap2D`, `src/geometry2d.ts`)**:
+  - Extended declarative schema (`src/types.ts`, `src/validate.ts`, `src/builder.ts`, `axon.schema.json`) with `AxonProjection = "iso" | "2d"`, `projection` on `AxonSpec` and `<AxonMap projection={...} />`, fluent `.projection("2d")` on `createAxonBuilder()`, `AxonNode.kind` (`"box" | "pill" | "milestone" | "emphasis"`), `AxonNode.lane`, `AxonZone.banner`, `AxonZone.legend`, `AxonPipe.curve` (`"orthogonal" | "elbow" | "arc" | "rework"`), and `AxonStage.caption`.
+  - Built 2D Cartesian & orthogonal routing engine (`src/geometry2d.ts`) projecting both native 2D specs and existing isometric specs cleanly onto a collision-free 2D grid with `10px` rounded-corner Manhattan paths, SVG directional arrowheads, dotted `"rework"` return arcs, sweeping `"arc"` feedback loops, centered non-overlapping pill labels, swimlane alignment, zone banners, and tight balanced `viewBox` computation.
+  - Built interactive `<AxonMap2D />` renderer (`src/AxonMap2D.tsx`, wired in `src/AxonMapCore.tsx` + `src/axon.css`) with calm editorial card framing, optional zone legend dots, circular Pause/Play button, `IntersectionObserver` + visibility-gated auto-play loop (`prefers-reduced-motion: reduce` safe), synchronized bottom caption strip (`aria-live="polite"`), manual stage scrubber tabs, stationary-hitbox node hover/click spotlight, and WCAG AA (`>= 4.5:1`) contrast across `light`, `dark`, and `print` themes.
+  - Added full static 2D SVG export support in `renderStaticSvg()` (`src/renderStaticSvg.ts`) via `spec.projection === "2d"` or `{ projection: "2d" }`.
+  - Added built-in 2D showcase example `examples/closed-loop-factory-2d.yaml` (`CLOSED_LOOP_FACTORY_2D_YAML`, `closedLoopFactory2dSpec`, `AXON_EXAMPLES` entry `id: "closed-loop-factory"`).
+- **`<AxonBenchmark />` Racing Before/After Comparison Bars (`src/benchmark.ts`, `src/AxonBenchmark.tsx`, `@roier/axon/benchmark`)**:
+  - Added declarative `AxonBenchmarkSpec` (`AxonBenchmarkSeries`, `AxonBenchmarkRow`, `AxonBenchmarkGroup`, `AxonBenchmarkProps`) and GPU-composited (`transform: scaleX(...)`, `cubic-bezier(0.16, 1, 0.3, 1)`) racing horizontal comparison bar component where faster candidate bars finish crisp and early while slower baseline bars complete later.
+  - Supports translucent range-band tails (`candidateRangeEndPct`), `highlightText` solid accent emphasis, circular Pause/Play & Replay controls, `IntersectionObserver` gating, `prefers-reduced-motion: reduce` settled fallback, `tabular-nums`, semantic `<dl>` accessibility, `onSoundEvent` Tono hook, zero mobile overflow at `375px`, and WCAG AA `dark` / `light` / `print` themes.
+  - Exported from `@roier/axon`, `@roier/axon/core`, and standalone lightweight subpath `@roier/axon/benchmark` (`dist/benchmark.mjs`).
+
 ## [1.12.0] — 2026-12-21
 
 ### Added

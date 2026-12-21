@@ -53,6 +53,8 @@ export type AxonPaletteName =
 	| BrandPaletteName
 	| (string & {});
 
+export type AxonProjection = "iso" | "2d";
+
 export type AxonNodeShape =
 	| "cube"
 	| "cylinder"
@@ -60,14 +62,16 @@ export type AxonNodeShape =
 	| "shard"
 	| "cluster";
 
+export type AxonNodeKind = "box" | "pill" | "milestone" | "emphasis";
+
 export type AxonShapeCount = 2 | 3 | 4;
 
 export interface AxonNode {
 	/** Unique identifier referenced by pipes and stages */
 	id: string;
-	/** Primary label rendered on the top isometric face */
+	/** Primary label rendered on the top isometric face (or inside 2D card) */
 	title: string;
-	/** Optional mono subtitle rendered cleanly below the prism */
+	/** Optional mono subtitle rendered cleanly below the prism (or second line in 2D) */
 	subtitle?: string;
 	/** Optional pill badge rendered above the prism */
 	badge?: string;
@@ -75,6 +79,10 @@ export interface AxonNode {
 	palette: AxonPaletteName;
 	/** Architectural isometric silhouette (default: "cube") */
 	shape?: AxonNodeShape;
+	/** Optional 2D editorial card style (ignored cleanly in "iso" projection) */
+	kind?: AxonNodeKind;
+	/** Optional 2D swimlane label rendered to the left of a row (e.g. "agent 1") */
+	lane?: string;
 	/** Repetition count for "stack" wafers, "shard" slices, or "cluster" sub-nodes (2 | 3 | 4, default: 3) */
 	count?: AxonShapeCount;
 	/** Isometric grid X (U-axis, travels down-right) */
@@ -95,6 +103,8 @@ export interface AxonNode {
 
 export type AxonPipeKind = "flow" | "redirect" | "sync";
 
+export type AxonPipeCurve = "orthogonal" | "elbow" | "arc" | "rework";
+
 export type AxonPipeTransport = "tcp" | "udp" | "stream" | "packet";
 
 export type AxonPacketShape = "sphere" | "cube";
@@ -110,6 +120,8 @@ export interface AxonPipe {
 	label?: string;
 	/** Visual routing style: orthogonal flow, elevated curved redirect arc, or side sync */
 	kind?: AxonPipeKind;
+	/** Optional 2D connector curve style ("orthogonal" | "elbow" | "arc" | "rework"; ignored in "iso") */
+	curve?: AxonPipeCurve;
 	/** Transport visualization mode: persistent stream ("tcp" | "stream", default) or periodic datagram packets ("udp" | "packet") */
 	transport?: AxonPipeTransport;
 	/** Interval in milliseconds between periodic packet launches for UDP/packet pipes (default: 2200) */
@@ -194,6 +206,8 @@ export interface AxonStage {
 	headline: string;
 	/** Concise story summary explaining what changes in this stage */
 	summary: string;
+	/** Concise single-line editorial caption for 2D mode bottom caption bar (falls back to headline) */
+	caption?: string;
 	/** Node IDs rendered prominently in full palette */
 	activeNodes: string[];
 	/** Node IDs rendered muted in standby Risograph palette */
@@ -321,6 +335,10 @@ export interface AxonZone {
 	cornerRadius?: number;
 	/** Isometric floor padding around enclosed nodes in grid units (default: 0.48) */
 	padding?: number;
+	/** Optional tinted header strip rendered inside a 2D zone (ignored in "iso") */
+	banner?: string;
+	/** Optional flag adding a color dot + zone name to the 2D header legend bar (ignored in "iso") */
+	legend?: boolean;
 }
 
 export interface AxonSpec {
@@ -328,6 +346,8 @@ export interface AxonSpec {
 	title: string;
 	/** Optional subtitle displayed in the header bar */
 	subtitle?: string;
+	/** Rendering projection mode: 3D isometric ("iso", default) or 2D editorial flow ("2d") */
+	projection?: AxonProjection;
 	/** Optional SVG viewBox override (auto-computed cleanly from nodes if omitted) */
 	viewBox?: AxonViewBox;
 	/** Optional visual theme preset ("light" | "dark" | "print") or custom token overrides */
@@ -533,6 +553,8 @@ export interface AxonMapProps {
 	className?: string;
 	/** Visual theme preset ("light" | "dark" | "print") or custom theme tokens (overrides spec.theme) */
 	theme?: AxonTheme;
+	/** Rendering projection override ("iso" | "2d", overrides spec.projection) */
+	projection?: AxonProjection;
 	/** Animation preset and timing configuration (overrides spec.animation) */
 	animation?: AxonAnimationConfig;
 	/** Show stage stepper and zoom toolbar (default: true) */

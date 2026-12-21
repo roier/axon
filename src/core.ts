@@ -1,4 +1,19 @@
 export { AxonMap, RISOGRAPH_PALETTES } from "./AxonMapCore.js";
+export { AxonMap2D, type AxonMap2DProps } from "./AxonMap2D.js";
+export { AxonBenchmark } from "./AxonBenchmark.js";
+export {
+	clampBenchmarkPct,
+	computeBenchmarkBarTiming,
+	resolveBenchmarkSeriesColors,
+	splitHeadlineHighlight,
+	type AxonBenchmarkGroup,
+	type AxonBenchmarkProps,
+	type AxonBenchmarkRow,
+	type AxonBenchmarkSeries,
+	type AxonBenchmarkSpec,
+	type BenchmarkBarTiming,
+	type BenchmarkSeriesResolvedColors,
+} from "./benchmark.js";
 export {
 	AXON_ANIMATION_PRESETS,
 	BUILT_IN_ANIMATION_PRESETS,
@@ -81,6 +96,30 @@ export {
 	type ZonePlateGeometry,
 } from "./geometry.js";
 export {
+	GRID2D_X_STEP,
+	GRID2D_Y_STEP,
+	PIPE2D_CORNER_RADIUS,
+	buildRounded2DPath,
+	compute2DLanes,
+	compute2DLayout,
+	compute2DNodeSize,
+	compute2DPipeRoute,
+	compute2DViewBox,
+	compute2DZones,
+	project2D,
+	resolve2DPipeLabels,
+	sample2DWaypoints,
+	type Lane2DGeometry,
+	type Layout2DResult,
+	type Node2DGeometry,
+	type Pipe2DLabelPlacement,
+	type Pipe2DRouteGeometry,
+	type Point2D,
+	type PortSide2D,
+	type Rect2D,
+	type Zone2DGeometry,
+} from "./geometry2d.js";
+export {
 	BRAND_PALETTES,
 	BRAND_PALETTE_NAMES,
 	BUILT_IN_PALETTE_NAMES,
@@ -153,14 +192,17 @@ export type {
 	AxonMapProps,
 	AxonMetricTone,
 	AxonNode,
+	AxonNodeKind,
 	AxonNodeShape,
 	AxonNodeStatus,
 	AxonPacketShape,
 	AxonPaletteName,
 	AxonParseResult,
 	AxonPipe,
+	AxonPipeCurve,
 	AxonPipeKind,
 	AxonPipeTransport,
+	AxonProjection,
 	AxonRing,
 	AxonRingBorderStyle,
 	AxonRingStageState,

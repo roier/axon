@@ -3,6 +3,7 @@ import type {
 	AxonAnimationConfig,
 	AxonNode,
 	AxonPipe,
+	AxonProjection,
 	AxonRing,
 	AxonRingStageState,
 	AxonSpec,
@@ -26,6 +27,8 @@ export interface AxonBuilderMeta {
 	title: string;
 	/** Optional subtitle displayed in the header bar */
 	subtitle?: string;
+	/** Rendering projection mode: 3D isometric ("iso", default) or 2D editorial flow ("2d") */
+	projection?: AxonProjection;
 	/** Optional SVG viewBox override (auto-computed cleanly from nodes if omitted) */
 	viewBox?: AxonViewBox;
 	/** Optional visual theme preset ("light" | "dark" | "print") or custom token overrides */
@@ -141,6 +144,7 @@ export interface DefineAxonSpecInput<
 > {
 	readonly title: string;
 	readonly subtitle?: string;
+	readonly projection?: AxonProjection;
 	readonly viewBox?: AxonViewBox;
 	readonly theme?: AxonTheme;
 	readonly animation?: AxonAnimationConfig;
@@ -210,6 +214,7 @@ export interface DefineAxonSpecInput<
 
 interface BuilderState {
 	readonly meta?: AxonBuilderMeta;
+	readonly projection?: AxonProjection;
 	readonly palettes: Readonly<Record<string, Partial<RisographPalette>>>;
 	readonly nodes: ReadonlyArray<AxonNode>;
 	readonly zones: ReadonlyArray<AxonZone>;
@@ -269,10 +274,26 @@ export class AxonBuilder<
 	): AxonBuilder<TNodeId, TPipeId, TPaletteName, TStageId, TRingId> {
 		return new AxonBuilder({
 			...this.#state,
+			projection: meta.projection ?? this.#state.projection,
 			meta: {
 				...this.#state.meta,
 				...meta,
 			},
+		});
+	}
+
+	/**
+	 * Sets the diagram projection mode ("iso" for 3D isometric or "2d" for editorial 2D flow).
+	 */
+	projection(
+		mode: AxonProjection,
+	): AxonBuilder<TNodeId, TPipeId, TPaletteName, TStageId, TRingId> {
+		return new AxonBuilder({
+			...this.#state,
+			projection: mode,
+			meta: this.#state.meta
+				? { ...this.#state.meta, projection: mode }
+				: undefined,
 		});
 	}
 
@@ -401,6 +422,7 @@ export class AxonBuilder<
 		const candidate: AxonSpec = {
 			title: meta.title,
 			subtitle: meta.subtitle,
+			projection: this.#state.projection ?? meta.projection,
 			viewBox: meta.viewBox,
 			theme: meta.theme,
 			animation: meta.animation,
@@ -479,6 +501,7 @@ export function defineAxonSpec<
 	const candidate: AxonSpec = {
 		title: spec.title,
 		subtitle: spec.subtitle,
+		projection: spec.projection,
 		viewBox: spec.viewBox,
 		theme: spec.theme,
 		animation: spec.animation,

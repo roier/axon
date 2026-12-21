@@ -2,11 +2,13 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+	CLOSED_LOOP_FACTORY_2D_YAML,
 	EDGE_CACHING_YAML,
 	EVENT_CHECKOUT_JSON,
 	HEADLESS_MIGRATION_YAML,
 	KUBERNETES_MESH_YAML,
 	RING_DEPLOYMENT_YAML,
+	closedLoopFactory2dSpec,
 	kubernetesMeshSpec,
 	parseAxonSpec,
 	ringDeploymentSpec,
@@ -32,11 +34,16 @@ describe("parseAxonSpec", () => {
 			resolve(examplesDir, "ring-deployment.yaml"),
 			"utf8",
 		);
+		const factory2dDisk = readFileSync(
+			resolve(examplesDir, "closed-loop-factory-2d.yaml"),
+			"utf8",
+		);
 
 		expect(migrationDisk).toBe(HEADLESS_MIGRATION_YAML);
 		expect(cachingDisk).toBe(EDGE_CACHING_YAML);
 		expect(k8sDisk).toBe(KUBERNETES_MESH_YAML);
 		expect(ringDisk).toBe(RING_DEPLOYMENT_YAML);
+		expect(factory2dDisk).toBe(CLOSED_LOOP_FACTORY_2D_YAML);
 
 		const migration = parseAxonSpec(migrationDisk);
 		expect(migration.error).toBeUndefined();
@@ -73,6 +80,13 @@ describe("parseAxonSpec", () => {
 			"ring-1-ga",
 			"instant-rollback",
 		]);
+
+		const factory2d = parseAxonSpec(factory2dDisk);
+		expect(factory2d.error).toBeUndefined();
+		expect(factory2d.spec?.projection).toBe("2d");
+		expect(factory2d.spec?.title).toBe("Closed-Loop Software Factory (2D)");
+		expect(factory2d.spec?.zones).toHaveLength(2);
+		expect(closedLoopFactory2dSpec.stages).toHaveLength(4);
 	});
 
 	it("parses built-in JSON example and matches disk file byte-for-byte", () => {

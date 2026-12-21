@@ -14,8 +14,14 @@ import {
 	samplePipeRoute,
 	sortNodesIsometric,
 } from "./geometry.js";
+import { compute2DLayout } from "./geometry2d.js";
 import { resolvePalette } from "./palettes.js";
 import { parseAxonSpec } from "./parser.js";
+import {
+	resolve2DNodeColors,
+	resolve2DPipeColor,
+	resolve2DZoneColors,
+} from "./render2dColors.js";
 import {
 	SVG_MONO_FONT,
 	SVG_SANS_FONT,
@@ -37,7 +43,9 @@ import {
 } from "./renderPrimitives.js";
 import { type ResolvedAxonTheme, resolveTheme } from "./themes.js";
 import type {
+	AxonNodeStatus,
 	AxonPipe,
+	AxonProjection,
 	AxonSpec,
 	AxonStage,
 	AxonTheme,
@@ -49,6 +57,8 @@ export interface RenderStaticSvgOptions {
 	stage?: string | number;
 	/** Built-in theme preset ("light" | "dark" | "print") or custom theme tokens (overrides spec.theme) */
 	theme?: AxonTheme;
+	/** Rendering projection override ("iso" | "2d", overrides spec.projection) */
+	projection?: AxonProjection;
 	/** Explicit pixel width for the output SVG (height scales proportionally from viewBox) */
 	width?: number;
 	/** Deterministic prefix for SVG <defs> IDs (default: "axon") */
@@ -481,11 +491,206 @@ function renderPipePrimitivesSvg(
 	return parts.join("");
 }
 
+function renderStaticSvg2D(
+	spec: AxonSpec,
+	currentStage: AxonStage,
+	resolvedTheme: ResolvedAxonTheme,
+	options: RenderStaticSvgOptions,
+): string {
+	const paletteTokens = resolveThemeVisualTokens(resolvedTheme);
+	const idPrefix = (options.idPrefix ?? "axon").replace(/[^a-zA-Z0-9_-]/g, "");
+	const shadowFilterId = `${idPrefix}_2d_shadow`;
+
+	const layout = compute2DLayout(spec);
+	const viewBox = layout.viewBox;
+	let svgWidth = Math.round(viewBox.width);
+	let svgHeight = Math.round(viewBox.height);
+	if (options.width !== undefined) {
+		if (!Number.isFinite(options.width) || options.width <= 0) {
+			throw new Error(
+				`Invalid width "${options.width}": expected a positive number.`,
+			);
+		}
+		svgWidth = Math.round(options.width);
+		svgHeight = Math.max(
+			1,
+			Math.round((svgWidth * viewBox.height) / viewBox.width),
+		);
+	}
+
+	const activePipeSet = new Set(currentStage.activePipes);
+	const zonesSvg = layout.zones.map((zg) => {
+		const zc = resolve2DZoneColors(zg.zone, spec.palettes, resolvedTheme.name);
+		const borderStyle = zg.zone.borderStyle ?? "solid";
+		const dashAttr =
+			borderStyle === "dashed"
+				? ' stroke-dasharray="6 4"'
+				: borderStyle === "dotted"
+					? ' stroke-dasharray="2.5 3.5"'
+					: "";
+		const subtitleMarkup =
+			zg.subtitlePoint && zg.zone.subtitle
+				? `<text x="${zg.subtitlePoint.x}" y="${zg.subtitlePoint.y}" text-anchor="end" font-family="${escapeXml(SVG_MONO_FONT)}" font-size="11" font-weight="500" fill="${escapeXml(zc.subtitleColor)}">${escapeXml(zg.zone.subtitle)}</text>`
+				: "";
+		const bannerMarkup =
+			zg.bannerRect && zg.zone.banner
+				? `<g class="axon-2d-zone-banner"><rect x="${zg.bannerRect.x}" y="${zg.bannerRect.y}" width="${zg.bannerRect.width}" height="${zg.bannerRect.height}" rx="6" fill="${escapeXml(zc.bannerBg)}"/><text x="${zg.bannerRect.x + zg.bannerRect.width / 2}" y="${zg.bannerRect.y + 15.5}" text-anchor="middle" font-family="${escapeXml(SVG_SANS_FONT)}" font-size="11" font-weight="500" fill="${escapeXml(zc.bannerText)}">${escapeXml(zg.zone.banner)}</text></g>`
+				: "";
+		return (
+			`<g class="axon-2d-zone" data-zone-id="${escapeXml(zg.zone.id)}">` +
+			`<rect x="${zg.rect.x}" y="${zg.rect.y}" width="${zg.rect.width}" height="${zg.rect.height}" rx="${zg.rx}" ry="${zg.rx}" fill="${escapeXml(zc.fill)}" stroke="${escapeXml(zc.stroke)}" stroke-width="1.25"${dashAttr}/>` +
+			`<text x="${zg.labelPoint.x}" y="${zg.labelPoint.y}" font-family="${escapeXml(SVG_MONO_FONT)}" font-size="11" font-weight="700" letter-spacing="0.06em" fill="${escapeXml(zc.labelColor)}">${escapeXml(zg.zone.label.toUpperCase())}</text>` +
+			subtitleMarkup +
+			bannerMarkup +
+			`</g>`
+		);
+	});
+
+	const laneColor =
+		resolvedTheme.name === "dark"
+			? "#9AA6B8"
+			: resolvedTheme.name === "print"
+				? "#3A3A3A"
+				: "#59463D";
+	const lanesSvg = layout.lanes.map(
+		(lane) =>
+			`<text x="${lane.x}" y="${lane.y + 4}" text-anchor="end" font-family="${escapeXml(SVG_MONO_FONT)}" font-size="11" font-weight="600" fill="${escapeXml(laneColor)}" class="axon-2d-lane-label">${escapeXml(lane.label)}</text>`,
+	);
+
+	const orderedPipes = [
+		...spec.pipes.filter((p) => !activePipeSet.has(p.id)),
+		...spec.pipes.filter((p) => activePipeSet.has(p.id)),
+	];
+	const pipesSvg: string[] = [];
+	for (const pipe of orderedPipes) {
+		const route = layout.pipeRoutes.get(pipe.id);
+		const fromGeom = layout.nodeMap.get(pipe.from);
+		if (!route || !fromGeom) continue;
+		const isActive = activePipeSet.has(pipe.id);
+		const strokeColor = resolve2DPipeColor(
+			pipe,
+			fromGeom.node,
+			isActive,
+			spec.palettes,
+			resolvedTheme.name,
+		);
+		const sw = isActive ? 1.8 : 1.25;
+		const dashAttr =
+			route.curve === "rework"
+				? ' stroke-dasharray="3 3.5"'
+				: pipe.kind === "sync"
+					? ' stroke-dasharray="5 4"'
+					: "";
+		pipesSvg.push(
+			`<g class="axon-2d-pipe ${isActive ? "axon-2d-pipe--active" : "axon-2d-pipe--idle"}" data-pipe-id="${escapeXml(pipe.id)}" data-pipe-active="${isActive ? "true" : "false"}" data-pipe-curve="${route.curve}">` +
+				`<path d="${escapeXml(route.path)}" fill="none" stroke="${escapeXml(strokeColor)}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"${dashAttr}/>` +
+				`<polygon points="0,0 -7.5,-3.8 -5.8,0 -7.5,3.8" fill="${escapeXml(strokeColor)}" transform="translate(${route.end.x}, ${route.end.y}) rotate(${route.arrowAngleDeg})"/>` +
+				`</g>`,
+		);
+	}
+
+	const nodesSvg = layout.nodes.map((geom) => {
+		const rawStatus = getNodeStatus(currentStage, geom.node.id);
+		const status: AxonNodeStatus = rawStatus === "hidden" ? "standby" : rawStatus;
+		const colors = resolve2DNodeColors(
+			geom.node,
+			geom.kind,
+			status,
+			spec.palettes,
+			resolvedTheme.name,
+		);
+		const isActive = status === "active" || status === "danger";
+		const sw =
+			geom.kind === "emphasis" ? 1.9 : isActive ? 1.65 : 1.25;
+		const dashAttr = status === "destroyed" ? ' stroke-dasharray="4 4"' : "";
+		const filterAttr =
+			geom.kind === "emphasis" ? ` filter="url(#${shadowFilterId})"` : "";
+		const hasSub = Boolean(geom.node.subtitle);
+		const titleY = hasSub ? geom.cy - 4.5 : geom.cy + 4;
+		const subMarkup =
+			hasSub && geom.node.subtitle
+				? `<text x="${geom.cx}" y="${geom.cy + 12.5}" text-anchor="middle" font-family="${escapeXml(SVG_MONO_FONT)}" font-size="11" font-weight="500" fill="${escapeXml(colors.subtitleColor)}">${escapeXml(geom.node.subtitle)}</text>`
+				: "";
+
+		return (
+			`<g class="axon-2d-node axon-2d-node--${geom.kind}" data-node-id="${escapeXml(geom.node.id)}" data-node-kind="${geom.kind}" data-status="${status}">` +
+			`<rect x="${geom.x}" y="${geom.y}" width="${geom.width}" height="${geom.height}" rx="${geom.rx}" ry="${geom.rx}" fill="${escapeXml(colors.fill)}" stroke="${escapeXml(colors.stroke)}" stroke-width="${sw}"${dashAttr}${filterAttr}/>` +
+			`<text x="${geom.cx}" y="${titleY}" text-anchor="middle" font-family="${escapeXml(geom.kind === "milestone" ? SVG_MONO_FONT : SVG_SANS_FONT)}" font-size="${geom.kind === "emphasis" ? "13.5" : "12"}" font-weight="${geom.kind === "emphasis" || geom.kind === "milestone" ? "700" : "600"}" fill="${escapeXml(colors.titleColor)}">${escapeXml(geom.node.title)}</text>` +
+			subMarkup +
+			`</g>`
+		);
+	});
+
+	const pillBg =
+		resolvedTheme.name === "dark"
+			? "#1A1F2B"
+			: resolvedTheme.name === "print"
+				? "#FFFFFF"
+				: "#FFFDF4";
+	const pillBorder =
+		resolvedTheme.name === "dark"
+			? "rgba(241, 245, 249, 0.24)"
+			: resolvedTheme.name === "print"
+				? "#111111"
+				: "rgba(30, 18, 13, 0.24)";
+	const pillText =
+		resolvedTheme.name === "dark"
+			? "#E2E8F0"
+			: resolvedTheme.name === "print"
+				? "#111111"
+				: "#1E120D";
+
+	const labelsSvg: string[] = [];
+	for (const pipe of spec.pipes) {
+		const placement = layout.pipeLabels.get(pipe.id);
+		if (!placement) continue;
+		const isActive = activePipeSet.has(pipe.id);
+		labelsSvg.push(
+			`<g class="axon-2d-pipe-label" data-pipe-label="${escapeXml(pipe.id)}" opacity="${isActive ? 1 : 0.72}" transform="translate(${placement.point.x}, ${placement.point.y})">` +
+				`<rect x="${-placement.width / 2}" y="${-placement.height / 2}" width="${placement.width}" height="${placement.height}" rx="${placement.height / 2}" fill="${escapeXml(pillBg)}" stroke="${escapeXml(pillBorder)}" stroke-width="1"/>` +
+				`<text x="0" y="3.5" text-anchor="middle" font-family="${escapeXml(SVG_MONO_FONT)}" font-size="11" font-weight="600" fill="${escapeXml(pillText)}">${escapeXml(placement.text)}</text>` +
+				`</g>`,
+		);
+	}
+
+	const ariaLabel = `${spec.title} — ${currentStage.caption ?? currentStage.headline}`;
+	const xmlDecl = options.xmlDeclaration
+		? '<?xml version="1.0" encoding="UTF-8"?>\n'
+		: "";
+
+	return (
+		`${xmlDecl}<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox.x} ${viewBox.y} ${viewBox.width} ${viewBox.height}" width="${svgWidth}" height="${svgHeight}" class="axon-static-svg axon-static-svg--2d" data-theme="${resolvedTheme.name}" data-projection="2d" data-stage="${escapeXml(currentStage.id)}" role="img" aria-label="${escapeXml(ariaLabel)}">` +
+		`<title>${escapeXml(ariaLabel)}</title>` +
+		`<desc>${escapeXml(currentStage.summary)}</desc>` +
+		`<defs>` +
+		`<filter id="${shadowFilterId}" x="-15%" y="-15%" width="130%" height="140%">` +
+		`<feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="${resolvedTheme.name === "dark" ? "#02040A" : "#1E120D"}" flood-opacity="${resolvedTheme.name === "dark" ? 0.42 : 0.1}"/>` +
+		`</filter>` +
+		`</defs>` +
+		`<g class="axon-static-scene">` +
+		`<rect x="${viewBox.x}" y="${viewBox.y}" width="${viewBox.width}" height="${viewBox.height}" fill="${escapeXml(paletteTokens.paper)}"/>` +
+		(zonesSvg.length > 0
+			? `<g class="axon-2d-zones-layer">${zonesSvg.join("")}</g>`
+			: "") +
+		(lanesSvg.length > 0
+			? `<g class="axon-2d-lanes-layer">${lanesSvg.join("")}</g>`
+			: "") +
+		`<g class="axon-2d-pipes-layer">${pipesSvg.join("")}</g>` +
+		`<g class="axon-2d-nodes-layer">${nodesSvg.join("")}</g>` +
+		(labelsSvg.length > 0
+			? `<g class="axon-2d-pipe-labels-layer">${labelsSvg.join("")}</g>`
+			: "") +
+		`</g>` +
+		`</svg>`
+	);
+}
+
 /**
  * Compiles any YAML/JSON string or `AxonSpec` object into a standalone,
  * self-contained SVG string with embedded theme styles, Risograph paper backdrop,
  * all 5 architectural shapes, dead-center front-face origin port sockets,
- * hidden rear-face entries, zero arrows, and collision-free pipe labels.
+ * hidden rear-face entries, zero arrows, and collision-free pipe labels
+ * (or 2D editorial flow layout when `projection: "2d"`).
  */
 export function renderStaticSvg(
 	input: AxonSpec | string,
@@ -501,6 +706,12 @@ export function renderStaticSvg(
 		options.stage,
 	);
 	const resolvedTheme = resolveTheme(options.theme, spec.theme);
+
+	const effectiveProjection = options.projection ?? spec.projection ?? "iso";
+	if (effectiveProjection === "2d") {
+		return renderStaticSvg2D(spec, currentStage, resolvedTheme, options);
+	}
+
 	const paletteTokens = resolveThemeVisualTokens(resolvedTheme);
 	const { color: shadowFloodColor, opacity: shadowFloodOpacity } =
 		resolveShadowFlood(resolvedTheme);

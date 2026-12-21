@@ -139,6 +139,7 @@ describe("isometric projection & geometry", () => {
 
 	it("anchors ALL overhead curved pipes (redirect & UDP/packet) to exact top-face centers with upward arches", () => {
 		for (const example of AXON_EXAMPLES) {
+			if (example.spec.projection === "2d") continue;
 			const prisms = new Map<string, PrismGeometry>();
 			for (const node of example.spec.nodes) {
 				prisms.set(node.id, computePrismGeometry(node));

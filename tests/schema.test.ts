@@ -196,7 +196,7 @@ describe("axon.schema.json (JSON Schema Draft 2020-12)", () => {
 		);
 	});
 
-	it("validates all 5 built-in example files cleanly with zero schema errors", () => {
+	it("validates all 6 built-in example files cleanly with zero schema errors", () => {
 		const headlessYaml = readFileSync(
 			resolve(import.meta.dirname, "../examples/headless-migration.yaml"),
 			"utf8",
@@ -217,12 +217,17 @@ describe("axon.schema.json (JSON Schema Draft 2020-12)", () => {
 			resolve(import.meta.dirname, "../examples/ring-deployment.yaml"),
 			"utf8",
 		);
+		const factory2dYaml = readFileSync(
+			resolve(import.meta.dirname, "../examples/closed-loop-factory-2d.yaml"),
+			"utf8",
+		);
 
 		expect(validateAgainstSchema(schema, schema, parseYaml(headlessYaml))).toEqual([]);
 		expect(validateAgainstSchema(schema, schema, parseYaml(cachingYaml))).toEqual([]);
 		expect(validateAgainstSchema(schema, schema, JSON.parse(checkoutJson))).toEqual([]);
 		expect(validateAgainstSchema(schema, schema, parseYaml(k8sYaml))).toEqual([]);
 		expect(validateAgainstSchema(schema, schema, parseYaml(ringYaml))).toEqual([]);
+		expect(validateAgainstSchema(schema, schema, parseYaml(factory2dYaml))).toEqual([]);
 	});
 
 	it("accepts specs with $schema, custom palettes, partial built-in palette overrides, custom themes, and animations", () => {

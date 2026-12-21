@@ -12,8 +12,8 @@ import {
 } from "../src/index.js";
 
 describe("AxonMap React SSR rendering", () => {
-	it("renders all 5 built-in example specs cleanly via renderToStaticMarkup", () => {
-		expect(AXON_EXAMPLES).toHaveLength(5);
+	it("renders all 6 built-in example specs cleanly via renderToStaticMarkup", () => {
+		expect(AXON_EXAMPLES).toHaveLength(6);
 		for (const example of AXON_EXAMPLES) {
 			const html = renderToStaticMarkup(
 				createElement(AxonMap, { spec: example.spec }),
@@ -21,9 +21,16 @@ describe("AxonMap React SSR rendering", () => {
 
 			expect(html).toContain("<svg");
 			expect(html).toContain(example.spec.title);
-			expect(html).toContain(example.spec.stages[0].headline);
+			if (example.spec.projection === "2d") {
+				expect(html).toContain(
+					example.spec.stages[0].caption ?? example.spec.stages[0].headline,
+				);
+				expect(html).toContain('data-projection="2d"');
+			} else {
+				expect(html).toContain(example.spec.stages[0].headline);
+				expect(html).toContain("100%");
+			}
 			expect(html).toContain('role="tablist"');
-			expect(html).toContain("100%");
 
 			// Every node prism is present in the SVG layer
 			for (const node of example.spec.nodes) {

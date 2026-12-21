@@ -20,6 +20,9 @@
       "type": "string",
       "description": "Optional concise subtitle displayed below the title."
     },
+    "projection": {
+      "$ref": "#/$defs/AxonProjection"
+    },
     "viewBox": {
       "$ref": "#/$defs/AxonViewBox"
     },
@@ -80,6 +83,24 @@
       "items": {
         "$ref": "#/$defs/NonEmptyString"
       }
+    },
+    "AxonProjection": {
+      "type": "string",
+      "enum": ["iso", "2d"],
+      "default": "iso",
+      "description": "Rendering projection mode: 3D isometric (iso) or 2D editorial flow (2d)."
+    },
+    "AxonNodeKind": {
+      "type": "string",
+      "enum": ["box", "pill", "milestone", "emphasis"],
+      "default": "box",
+      "description": "Optional 2D editorial card style (ignored in isometric mode)."
+    },
+    "AxonPipeCurve": {
+      "type": "string",
+      "enum": ["orthogonal", "elbow", "arc", "rework"],
+      "default": "orthogonal",
+      "description": "Optional 2D connector curve style (ignored in isometric mode)."
     },
     "BuiltInPaletteName": {
       "type": "string",
@@ -364,6 +385,13 @@
           "default": "cube",
           "description": "Architectural isometric silhouette."
         },
+        "kind": {
+          "$ref": "#/$defs/AxonNodeKind"
+        },
+        "lane": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Optional 2D swimlane label rendered to the left of a row (e.g. \"agent 1\")."
+        },
         "count": {
           "type": "integer",
           "enum": [2, 3, 4],
@@ -434,6 +462,9 @@
           "enum": ["flow", "redirect", "sync"],
           "default": "flow",
           "description": "Visual routing style: orthogonal flow, elevated curved redirect arc, or side sync."
+        },
+        "curve": {
+          "$ref": "#/$defs/AxonPipeCurve"
         },
         "transport": {
           "type": "string",
@@ -529,6 +560,10 @@
         "summary": {
           "$ref": "#/$defs/NonEmptyString",
           "description": "Concise story summary explaining what changes in this stage."
+        },
+        "caption": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Concise single-line editorial caption for 2D mode bottom caption bar (falls back to headline)."
         },
         "activeNodes": {
           "$ref": "#/$defs/IdArray",
@@ -632,6 +667,15 @@
           "maximum": 3,
           "default": 0.48,
           "description": "Extra isometric floor padding around enclosed nodes in grid units."
+        },
+        "banner": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Optional tinted header strip rendered inside a 2D zone (ignored in isometric mode)."
+        },
+        "legend": {
+          "type": "boolean",
+          "default": false,
+          "description": "Adds a compact color dot and zone label to the 2D header legend bar."
         }
       }
     },

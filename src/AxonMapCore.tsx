@@ -5,6 +5,7 @@ import type {
 	PointerEvent,
 } from "react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { AxonMap2D } from "./AxonMap2D.js";
 import {
 	getAnimationCssVars,
 	resolveAnimationConfig,
@@ -4888,6 +4889,7 @@ export function AxonMapWithParser({
 	onSoundEvent,
 	className,
 	theme,
+	projection,
 	animation,
 	showControls = true,
 	showNarrative = true,
@@ -4926,6 +4928,32 @@ export function AxonMapWithParser({
 					</p>
 				</div>
 			</div>
+		);
+	}
+
+	const effectiveProjection = projection ?? parsed.spec.projection ?? "iso";
+	if (effectiveProjection === "2d") {
+		return (
+			<AxonMap2D
+				spec={parsed.spec}
+				initialStage={initialStage}
+				controlledStage={stage}
+				onStageChange={onStageChange}
+				onNodeSelect={onNodeSelect}
+				onSoundEvent={onSoundEvent}
+				className={className}
+				theme={theme}
+				animation={animation}
+				showControls={showControls}
+				showNarrative={showNarrative}
+				interactive={interactive}
+				autoPlayMs={autoPlayMs}
+				autoPlayLoop={autoPlayLoop}
+				autoPlayPaused={autoPlayPaused}
+				defaultAutoPlayPaused={defaultAutoPlayPaused}
+				onAutoPlayChange={onAutoPlayChange}
+				syncUrl={syncUrl}
+			/>
 		);
 	}
 
