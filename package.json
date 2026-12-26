@@ -1,6 +1,6 @@
 {
   "name": "@roier/axon",
-  "version": "1.13.0",
+  "version": "1.13.1",
   "description": "Declarative JSON/YAML interactive isometric architecture diagrams with step-by-step storytelling and Risograph palettes",
   "type": "module",
   "license": "MIT",
@@ -63,6 +63,7 @@
     "bin",
     "dist",
     "examples",
+    "guides",
     "assets",
     "axon.schema.json",
     "README.md",

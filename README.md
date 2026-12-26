@@ -754,33 +754,39 @@ export function LiveWebhookTopology({ spec }) {
 
 ### 15. Optional `Tono` Sound Integration
 
-Connect Axon's `onSoundEvent` callback to **[Tono](https://github.com/roier/tono)** (or any Web Audio engine) for crisp tactile audio feedback:
+Connect Axon's `onSoundEvent` callback to **[Tono](https://github.com/roier/tono)** (`~2.5 KB` gzipped, zero external audio files) for crisp tactile Web Audio feedback:
 
 ```tsx
 import { AxonMap, edgeCachingSpec } from "@roier/axon";
 import "@roier/axon/axon.css";
-import { tono } from "@roier/tono";
+import { play } from "@roier/tono";
 
 export function TactileDiagram() {
   return (
     <AxonMap
       spec={edgeCachingSpec}
-      onSoundEvent={(event) => {
+      onSoundEvent={(event, detail) => {
         switch (event) {
           case "hover-tick":
-            tono.tick();
+            play("hover-tick", { volume: 0.55 });
             break;
           case "stage-drop":
-            tono.drop();
+            play("stage-drop", { volume: 0.75 });
             break;
           case "switch":
-            tono.click();
+            play("switch", { volume: 0.7 });
             break;
           case "zoom-in":
-            tono.rise();
+            play("zoom-in", { volume: 0.65 });
             break;
           case "zoom-out":
-            tono.fall();
+            play("zoom-out", { volume: 0.65 });
+            break;
+          case "packet-send":
+            play("tap", { pitch: detail?.pitch ?? 1.08, volume: 0.35 });
+            break;
+          case "packet-arrive":
+            play("confirm", { pitch: detail?.pitch ?? 1, volume: 0.28 });
             break;
         }
       }}
@@ -788,6 +794,16 @@ export function TactileDiagram() {
   );
 }
 ```
+
+---
+
+### 16. Framework & Docs Integration Guides
+
+Step-by-step SSR, zero-YAML client bundle, and `@roier/tono` audio guides live in [`guides/`](./guides):
+
+- **[Next.js Integration Guide](./guides/nextjs.md)** — App Router RSC YAML parsing + `@roier/axon/core` client islands, `next/font` CSS tokens, and zero-JS `renderStaticSvg()` Server Components.
+- **[Astro Integration Guide](./guides/astro.md)** — Zero-JS `AxonStatic.astro` build-time SVGs, `client:visible` `@astrojs/react` islands, `@roier/axon/benchmark`, and CDN/ESM Tono pairing.
+- **[MDX Docs Integration Guide](./guides/mdx-docs.md)** — Shared `<Axon />` MDX wrappers for Fumadocs, Nextra, Docusaurus, and Starlight with dark/print theme sync and `createAxonTonoHandler()`.
 
 ---
 

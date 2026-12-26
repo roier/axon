@@ -4,6 +4,20 @@ All notable changes to **@roier/axon** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.13.1] — 2026-12-26
+
+### Added
+- **Framework & Docs Integration Guides (`guides/nextjs.md`, `guides/astro.md`, `guides/mdx-docs.md`)**:
+  - Added [`guides/nextjs.md`](./guides/nextjs.md) covering Next.js App Router & RSC YAML parsing paired with `@roier/axon/core` client components, `next/font` CSS custom-property binding (`--axon-font-sans`, `--axon-font-mono`), zero-JS `renderStaticSvg()` Server Components, `syncUrl` query state, `@roier/axon/benchmark`, and `@roier/tono` audio controls.
+  - Added [`guides/astro.md`](./guides/astro.md) covering zero-JS build-time SVG rendering (`AxonStatic.astro`), hydrated `@astrojs/react` islands (`client:visible` + `@roier/axon/core`), `@roier/axon/benchmark` islands, and both ESM and jsDelivr CDN `@roier/tono` pairing.
+  - Added [`guides/mdx-docs.md`](./guides/mdx-docs.md) covering shared `<Axon />` / `<AxonBenchmark />` MDX wrappers for Fumadocs, Nextra, Docusaurus, and Starlight, strict TypeScript `createAxonTonoHandler()` mapping all 7 `AxonSoundEvent` hooks to `@roier/tono`, dark/print theme synchronization, and keyboard/ARIA checklists.
+  - Added `tests/guides.test.ts` validating guide presence, live Roier Lab links, every documented `@roier/axon` subpath export and runtime symbol, and SSR rendering of documented patterns.
+  - Added `"guides"` to `package.json` `"files"` so published npm/jsDelivr tarballs include the integration guides.
+
+### Fixed
+- **README `@roier/tono` Integration Example (`README.md`)**:
+  - Updated Section 15 to use the real `@roier/tono` `play(...)` API across all 7 `AxonSoundEvent` triggers (`hover-tick`, `stage-drop`, `switch`, `zoom-in`, `zoom-out`, `packet-send`, `packet-arrive`) and linked the new framework guides.
+
 ## [1.13.0] — 2026-12-21
 
 ### Added
