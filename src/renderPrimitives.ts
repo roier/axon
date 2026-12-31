@@ -318,7 +318,9 @@ export function computeStableViewBox(
 	prismMap: Map<string, PrismGeometry>,
 	allPrisms: PrismGeometry[],
 ): AxonViewBoxObject {
-	const base = resolveViewBox(spec.viewBox, spec.nodes, spec.rings);
+	const resolvedNodes =
+		allPrisms.length > 0 ? allPrisms.map((p) => p.node) : spec.nodes;
+	const base = resolveViewBox(spec.viewBox, resolvedNodes, spec.rings);
 	if (spec.viewBox) return base;
 
 	const extraRects: AxonRect[] = [];
@@ -370,7 +372,7 @@ export function computeStableViewBox(
 	for (const placement of staticLabels.values()) {
 		extraRects.push(placement.rect);
 	}
-	return expandViewBoxForRects(base, extraRects, 28);
+	return expandViewBoxForRects(base, extraRects, 18);
 }
 
 export interface ResolvedZoneColors {

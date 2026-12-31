@@ -23,6 +23,9 @@
     "projection": {
       "$ref": "#/$defs/AxonProjection"
     },
+    "layout": {
+      "$ref": "#/$defs/AxonLayoutMode"
+    },
     "viewBox": {
       "$ref": "#/$defs/AxonViewBox"
     },
@@ -89,6 +92,12 @@
       "enum": ["iso", "2d"],
       "default": "iso",
       "description": "Rendering projection mode: 3D isometric (iso) or 2D editorial flow (2d)."
+    },
+    "AxonLayoutMode": {
+      "type": "string",
+      "enum": ["auto", "compact", "preserve"],
+      "default": "auto",
+      "description": "Isometric node layout compaction mode: auto (default), compact (tighter), or preserve (raw coordinates)."
     },
     "AxonNodeKind": {
       "type": "string",

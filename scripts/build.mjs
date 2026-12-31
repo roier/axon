@@ -48,6 +48,7 @@ await Promise.all([
 		external: ["react", "react-dom", "react/jsx-runtime"],
 		sourcemap: true,
 		minify: false,
+		minifySyntax: true,
 	}),
 
 	// 3. Bundle standalone static SVG renderer for Node & CLI (ZERO React dependency)

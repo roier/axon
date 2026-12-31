@@ -55,6 +55,8 @@ export type AxonPaletteName =
 
 export type AxonProjection = "iso" | "2d";
 
+export type AxonLayoutMode = "auto" | "compact" | "preserve";
+
 export type AxonNodeShape =
 	| "cube"
 	| "cylinder"
@@ -348,6 +350,8 @@ export interface AxonSpec {
 	subtitle?: string;
 	/** Rendering projection mode: 3D isometric ("iso", default) or 2D editorial flow ("2d") */
 	projection?: AxonProjection;
+	/** Isometric node compaction mode ("auto" default, "compact" tighter, "preserve" raw coordinates) */
+	layout?: AxonLayoutMode;
 	/** Optional SVG viewBox override (auto-computed cleanly from nodes if omitted) */
 	viewBox?: AxonViewBox;
 	/** Optional visual theme preset ("light" | "dark" | "print") or custom token overrides */

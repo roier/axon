@@ -1,4 +1,5 @@
 import type {
+	AxonLayoutMode,
 	AxonNode,
 	AxonNodeShape,
 	AxonPipe,
@@ -600,21 +601,21 @@ function computePrismAccessoryRects(
 	const topEdge = center.y - d - topLift;
 	const rects: AxonRect[] = [];
 	if (node.badge) {
-		const badgeWidth = Math.max(76, node.badge.length * 6.0 + 18);
+		const badgeWidth = Math.max(82, node.badge.length * 6.6 + 20);
 		rects.push({
 			x: round1(center.x - badgeWidth / 2 - margin),
-			y: round1(topEdge - 26 - margin),
+			y: round1(topEdge - 28 - margin),
 			width: round1(badgeWidth + margin * 2),
-			height: round1(18 + margin * 2),
+			height: round1(20 + margin * 2),
 		});
 	}
 	if (node.subtitle) {
-		const subWidth = Math.max(60, node.subtitle.length * 6.0 + 14);
+		const subWidth = Math.max(66, node.subtitle.length * 6.8 + 16);
 		rects.push({
 			x: round1(center.x - subWidth / 2 - margin),
 			y: round1(center.y + d + visualHeight + 7 - margin),
 			width: round1(subWidth + margin * 2),
-			height: round1(16 + margin * 2),
+			height: round1(18 + margin * 2),
 		});
 	}
 	return rects;
@@ -628,39 +629,10 @@ export function computeNodeObstacleRects(
 	prism: PrismGeometry,
 	margin = 6,
 ): AxonRect[] {
-	const { node, center, w, d, visualHeight, topLift } = prism;
-	const topEdge = center.y - d - topLift;
-	const rects: AxonRect[] = [
-		// Full prism silhouette (top face, raised cluster cubes, title, left/right faces)
-		{
-			x: round1(center.x - w - margin),
-			y: round1(topEdge - margin),
-			width: round1(w * 2 + margin * 2),
-			height: round1(d * 2 + visualHeight + topLift + margin * 2),
-		},
+	return [
+		computePrismBodyRect(prism, margin),
+		...computePrismAccessoryRects(prism, margin),
 	];
-
-	if (node.badge) {
-		const badgeWidth = Math.max(76, node.badge.length * 6.0 + 18);
-		rects.push({
-			x: round1(center.x - badgeWidth / 2 - margin),
-			y: round1(topEdge - 26 - margin),
-			width: round1(badgeWidth + margin * 2),
-			height: round1(18 + margin * 2),
-		});
-	}
-
-	if (node.subtitle) {
-		const subWidth = Math.max(60, node.subtitle.length * 6.0 + 14);
-		rects.push({
-			x: round1(center.x - subWidth / 2 - margin),
-			y: round1(center.y + d + visualHeight + 7 - margin),
-			width: round1(subWidth + margin * 2),
-			height: round1(16 + margin * 2),
-		});
-	}
-
-	return rects;
 }
 
 /**
@@ -1779,8 +1751,8 @@ export function estimatePipeLabelSize(label: string): {
 	height: number;
 } {
 	return {
-		width: Math.max(54, Math.ceil(label.length * 6.0 + 18)),
-		height: 18,
+		width: Math.max(58, Math.ceil(label.length * 6.8 + 20)),
+		height: 20,
 	};
 }
 
@@ -1942,8 +1914,8 @@ function estimateZoneLabelSize(displayLabel: string): {
 	height: number;
 } {
 	return {
-		width: Math.max(70, Math.ceil(displayLabel.length * 6.2 + 22)),
-		height: 20,
+		width: Math.max(76, Math.ceil(displayLabel.length * 6.8 + 24)),
+		height: 22,
 	};
 }
 
@@ -2989,8 +2961,8 @@ export function expandViewBoxForRects(
  */
 export function computeAutoViewBox(
 	nodes: AxonNode[],
-	paddingX = 116,
-	paddingY = 96,
+	paddingX = 64,
+	paddingY = 52,
 	rings?: AxonRing[],
 ): AxonViewBoxObject {
 	const hasRings = Boolean(rings && rings.length > 0);
@@ -3006,15 +2978,15 @@ export function computeAutoViewBox(
 	for (const node of nodes) {
 		const { center, w, d, visualHeight, topLift } = computePrismGeometry(node);
 		const badgeHalfW = node.badge
-			? Math.max(46, (node.badge.length * 6.0 + 20) / 2)
+			? Math.max(48, (node.badge.length * 6.6 + 22) / 2)
 			: 0;
 		const subtitleHalfW = node.subtitle
-			? Math.max(w, (node.subtitle.length * 6.0 + 16) / 2)
+			? Math.max(w, (node.subtitle.length * 6.8 + 18) / 2)
 			: w;
 		const halfW = Math.max(w + 10, badgeHalfW, subtitleHalfW);
 
-		const topReach = d + topLift + (node.badge ? 36 : 14);
-		const bottomReach = d + visualHeight + (node.subtitle ? 34 : 16);
+		const topReach = d + topLift + (node.badge ? 38 : 14);
+		const bottomReach = d + visualHeight + (node.subtitle ? 36 : 16);
 
 		minX = Math.min(minX, center.x - halfW);
 		maxX = Math.max(maxX, center.x + halfW);
@@ -3055,6 +3027,96 @@ export function computeAutoViewBox(
 	return { x, y, width, height };
 }
 
+export function compactIsoNodes(
+	nodes: AxonNode[],
+	pipes: AxonPipe[] = [],
+	rings?: AxonRing[],
+	mode: AxonLayoutMode = "auto",
+): AxonNode[] {
+	if (mode === "preserve" || nodes.length < 3 || (rings && rings.length > 0)) {
+		return nodes;
+	}
+	let sumX = 0;
+	let sumY = 0;
+	let minX = Infinity;
+	let maxX = -Infinity;
+	let minY = Infinity;
+	let maxY = -Infinity;
+	for (const n of nodes) {
+		sumX += n.x;
+		sumY += n.y;
+		if (n.x < minX) minX = n.x;
+		if (n.x > maxX) maxX = n.x;
+		if (n.y < minY) minY = n.y;
+		if (n.y > maxY) maxY = n.y;
+	}
+	if (maxX - minX < 0.5 && maxY - minY < 0.5) return nodes;
+	const cx = sumX / nodes.length;
+	const cy = sumY / nodes.length;
+	const idxById = new Map(nodes.map((n, i) => [n.id, i]));
+	const pairs: Array<[number, number]> = [];
+	for (const p of pipes) {
+		const a = idxById.get(p.from);
+		const b = idxById.get(p.to);
+		if (a !== undefined && b !== undefined && a !== b) pairs.push([a, b]);
+	}
+	const baseVb = computeAutoViewBox(nodes);
+	const baseMax = Math.max(baseVb.width, baseVb.height);
+	let best = nodes;
+	let bestScore = Math.max(baseVb.width, baseVb.height * 1.45);
+	let bestMax = baseMax;
+	const uMin = mode === "compact" ? 0.56 : 0.64;
+	const vMin = mode === "compact" ? 0.62 : 0.7;
+	const uSteps = [1, 0.92, 0.86, 0.8, 0.74, 0.68, 0.64, 0.6, 0.56];
+	const vSteps = [1, 0.92, 0.86, 0.8, 0.74, 0.7, 0.66, 0.62];
+
+	for (const su of uSteps) {
+		if (su < uMin - 1e-6) continue;
+		for (const sv of vSteps) {
+			if (sv < vMin - 1e-6 || (su === 1 && sv === 1)) continue;
+			const cand = nodes.map((n) => ({
+				...n,
+				x: round2(cx + (n.x - cx) * su),
+				y: round2(cy + (n.y - cy) * sv),
+			}));
+			const prisms = cand.map(computePrismGeometry);
+			const obs = prisms.map((p) => computeNodeObstacleRects(p, 14));
+			let ok = true;
+			outer: for (let i = 0; i < obs.length; i += 1) {
+				for (let j = i + 1; j < obs.length; j += 1) {
+					for (const ra of obs[i]) {
+						for (const rb of obs[j]) {
+							if (rectsIntersect(ra, rb)) {
+								ok = false;
+								break outer;
+							}
+						}
+					}
+				}
+			}
+			if (ok) {
+				for (const [ai, bi] of pairs) {
+					const pa = prisms[ai].center;
+					const pb = prisms[bi].center;
+					if (Math.hypot(pb.x - pa.x, pb.y - pa.y) < 176) {
+						ok = false;
+						break;
+					}
+				}
+			}
+			if (!ok) continue;
+			const vb = computeAutoViewBox(cand);
+			const score = Math.max(vb.width, vb.height * 1.45);
+			if (score < bestScore) {
+				bestScore = score;
+				bestMax = Math.max(vb.width, vb.height);
+				best = cand;
+			}
+		}
+	}
+	return bestMax <= baseMax * 0.97 ? best : nodes;
+}
+
 /**
  * Parses an explicit viewBox string or object, or auto-computes one from nodes and optional rings.
  */
@@ -3064,7 +3126,7 @@ export function resolveViewBox(
 	rings?: AxonRing[],
 ): AxonViewBoxObject {
 	if (!viewBox) {
-		return computeAutoViewBox(nodes, 116, 96, rings);
+		return computeAutoViewBox(nodes, 64, 52, rings);
 	}
 
 	if (typeof viewBox === "string") {
@@ -3085,7 +3147,7 @@ export function resolveViewBox(
 				height: parts[3],
 			};
 		}
-		return computeAutoViewBox(nodes, 116, 96, rings);
+		return computeAutoViewBox(nodes, 64, 52, rings);
 	}
 
 	return {

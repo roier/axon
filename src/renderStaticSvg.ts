@@ -3,6 +3,7 @@ import {
 	type PipeRouteGeometry,
 	type PrismGeometry,
 	buildRingTrafficPaths,
+	compactIsoNodes,
 	computePipeRoute,
 	computePrismGeometry,
 	computeShapeMetrics,
@@ -725,7 +726,13 @@ export function renderStaticSvg(
 	const gridMaskId = `${idPrefix}_grid_mask`;
 	const legacyHatchPatternId = `${idPrefix}_legacy_hatch`;
 
-	const sortedNodes = sortNodesIsometric(spec.nodes);
+	const layoutNodes = compactIsoNodes(
+		spec.nodes,
+		spec.pipes,
+		spec.rings,
+		spec.viewBox ? "preserve" : (spec.layout ?? "auto"),
+	);
+	const sortedNodes = sortNodesIsometric(layoutNodes);
 	const prismMap = new Map<string, PrismGeometry>();
 	const nodeIndexMap = new Map<string, number>();
 	sortedNodes.forEach((node, idx) => {
@@ -934,7 +941,7 @@ export function renderStaticSvg(
 				`<path class="axon-zone-surface" d="${plate.surfacePath}" fill="${escapeXml(colors.fill)}" fill-opacity="${surfaceFillOpacity}"${surfaceStrokeAttrs}/>` +
 				`<g class="axon-zone-label" transform="translate(${plate.labelPlacement.point.x}, ${plate.labelPlacement.point.y})">` +
 				`<rect x="${-plate.labelPlacement.width / 2}" y="${-plate.labelPlacement.height / 2}" width="${plate.labelPlacement.width}" height="${plate.labelPlacement.height}" rx="6" fill="${escapeXml(colors.labelBg)}" stroke="${escapeXml(colors.labelBorder)}" stroke-width="1.25"/>` +
-				`<text x="0" y="3.2" text-anchor="middle" font-family="${escapeXml(SVG_MONO_FONT)}" font-size="8.5" font-weight="700" letter-spacing="0.03em" fill="${escapeXml(colors.labelText)}">${escapeXml(plate.displayLabel)}</text>` +
+				`<text x="0" y="3.5" text-anchor="middle" font-family="${escapeXml(SVG_MONO_FONT)}" font-size="9.8" font-weight="700" letter-spacing="0.03em" fill="${escapeXml(colors.labelText)}">${escapeXml(plate.displayLabel)}</text>` +
 				`</g>` +
 				`</g>`,
 		);
@@ -1039,10 +1046,10 @@ export function renderStaticSvg(
 		}
 
 		const badgeWidth = node.badge
-			? Math.max(76, node.badge.length * 6.0 + 18)
+			? Math.max(82, node.badge.length * 6.6 + 20)
 			: 0;
 		const titleFontSize =
-			node.title.length > 18 ? "9.8" : node.title.length > 14 ? "10.5" : "11.4";
+			node.title.length > 18 ? "11.2" : node.title.length > 14 ? "12.0" : "12.8";
 		const badgeY =
 			shape === "cylinder" ? cy - d * 0.88 - 16 : cy - d - topLift - 16;
 		const titleY = getTopFaceTitleY(prism, topPacketPadNodeIds.has(node.id));
@@ -1061,8 +1068,8 @@ export function renderStaticSvg(
 
 		const badgeSvg = node.badge
 			? `<g transform="translate(${cx}, ${badgeY})">` +
-				`<rect x="${-badgeWidth / 2}" y="-9" width="${badgeWidth}" height="16" rx="8" fill="${escapeXml(effectivePalette.tagBg)}" stroke="${escapeXml(paletteTokens.prismStroke)}" stroke-width="1.3"/>` +
-				`<text x="0" y="2.2" text-anchor="middle" font-family="${escapeXml(SVG_MONO_FONT)}" font-size="8.6" font-weight="700" fill="${escapeXml(effectivePalette.tagText)}">${escapeXml(node.badge)}</text>` +
+				`<rect x="${-badgeWidth / 2}" y="-10" width="${badgeWidth}" height="18" rx="9" fill="${escapeXml(effectivePalette.tagBg)}" stroke="${escapeXml(paletteTokens.prismStroke)}" stroke-width="1.3"/>` +
+				`<text x="0" y="2.6" text-anchor="middle" font-family="${escapeXml(SVG_MONO_FONT)}" font-size="9.8" font-weight="700" fill="${escapeXml(effectivePalette.tagText)}">${escapeXml(node.badge)}</text>` +
 				`</g>`
 			: "";
 
@@ -1072,7 +1079,7 @@ export function renderStaticSvg(
 		const titleSvg = `<text x="${cx}" y="${titleY}" text-anchor="middle" font-family="${escapeXml(SVG_SANS_FONT)}" font-size="${titleFontSize}" font-weight="800" letter-spacing="0.015em" fill="${escapeXml(effectivePalette.titleColor)}"${titleHaloAttrs}>${escapeXml(node.title)}</text>`;
 
 		const subtitleSvg = node.subtitle
-			? `<text x="${cx}" y="${subtitleY}" text-anchor="middle" font-family="${escapeXml(SVG_MONO_FONT)}" font-size="9.4" font-weight="700" fill="${escapeXml(paletteTokens.ink)}" paint-order="stroke" stroke="${escapeXml(paletteTokens.paper)}" stroke-width="4.2" stroke-linejoin="round">${escapeXml(node.subtitle)}</text>`
+			? `<text x="${cx}" y="${subtitleY}" text-anchor="middle" font-family="${escapeXml(SVG_MONO_FONT)}" font-size="11.0" font-weight="700" fill="${escapeXml(paletteTokens.ink)}" paint-order="stroke" stroke="${escapeXml(paletteTokens.paper)}" stroke-width="4.2" stroke-linejoin="round">${escapeXml(node.subtitle)}</text>`
 			: "";
 
 		nodesSvg.push(
@@ -1218,7 +1225,7 @@ export function renderStaticSvg(
 		labelsSvg.push(
 			`<g class="axon-pipe-label" data-pipe-label="${escapeXml(pipe.id)}" transform="translate(${placement.point.x}, ${placement.point.y})">` +
 				`<rect x="${-placement.width / 2}" y="${-placement.height / 2}" width="${placement.width}" height="${placement.height}" rx="${placement.height / 2}" fill="${escapeXml(paletteTokens.surface)}" stroke="${escapeXml(strokeColor)}" stroke-width="1.25"/>` +
-				`<text x="0" y="3" text-anchor="middle" font-family="${escapeXml(SVG_MONO_FONT)}" font-size="8.5" font-weight="700" fill="${escapeXml(strokeColor)}">${escapeXml(pipe.label)}</text>` +
+				`<text x="0" y="3.5" text-anchor="middle" font-family="${escapeXml(SVG_MONO_FONT)}" font-size="10.0" font-weight="700" fill="${escapeXml(strokeColor)}">${escapeXml(pipe.label)}</text>` +
 				`</g>`,
 		);
 	}

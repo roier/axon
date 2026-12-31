@@ -17,6 +17,7 @@ import {
 	type PipeRouteGeometry,
 	type PrismGeometry,
 	buildRingTrafficPaths,
+	compactIsoNodes,
 	computePipeRoute,
 	computePrismGeometry,
 	computeShapeMetrics,
@@ -1717,14 +1718,14 @@ function RisographPrism({
 		? "var(--axon-accent, #FE5226)"
 		: "var(--axon-prism-stroke, #1E120D)";
 	const badgeWidth = effectiveBadge
-		? Math.max(76, effectiveBadge.length * 6.0 + (hasLiveBadge ? 26 : 18))
+		? Math.max(82, effectiveBadge.length * 6.6 + (hasLiveBadge ? 28 : 20))
 		: 0;
 	const subtitleBridgeWidth = node.subtitle
-		? Math.max(w * 1.4, node.subtitle.length * 6.0 + 16)
+		? Math.max(w * 1.4, node.subtitle.length * 6.8 + 18)
 		: 0;
 
 	const titleFontSize =
-		node.title.length > 18 ? "9.8" : node.title.length > 14 ? "10.5" : "11.4";
+		node.title.length > 18 ? "11.2" : node.title.length > 14 ? "12.0" : "12.8";
 
 	const badgeY =
 		shape === "cylinder"
@@ -1977,10 +1978,10 @@ function RisographPrism({
 							>
 								<rect
 									x={-badgeWidth / 2}
-									y="-9"
+									y="-10"
 									width={badgeWidth}
-									height="16"
-									rx="8"
+									height="18"
+									rx="9"
 									fill={palette.tagBg}
 									stroke="var(--axon-prism-stroke, #1E120D)"
 									strokeWidth="1.3"
@@ -1988,18 +1989,18 @@ function RisographPrism({
 								{hasLiveBadge ? (
 									<circle
 										className="axon-live-badge-dot"
-										cx={-badgeWidth / 2 + 9}
+										cx={-badgeWidth / 2 + 10}
 										cy="-1"
-										r="2.4"
+										r="2.6"
 										fill={palette.tagText}
 									/>
 								) : null}
 								<text
-									x={hasLiveBadge ? "3.5" : "0"}
-									y="2.2"
+									x={hasLiveBadge ? "4" : "0"}
+									y="2.6"
 									textAnchor="middle"
 									fontFamily={SVG_MONO_FONT}
-									fontSize="8.6"
+									fontSize="9.8"
 									fontWeight="700"
 									fill={palette.tagText}
 								>
@@ -2033,7 +2034,7 @@ function RisographPrism({
 								y={subtitleY}
 								textAnchor="middle"
 								fontFamily={SVG_MONO_FONT}
-								fontSize="9.4"
+								fontSize="11.0"
 								fontWeight="700"
 								fill="var(--axon-ink, #1E120D)"
 								paintOrder="stroke"
@@ -2444,7 +2445,21 @@ function AxonMapCanvas({
 		[],
 	);
 
-	const sortedNodes = useMemo(() => sortNodesIsometric(spec.nodes), [spec.nodes]);
+	const layoutNodes = useMemo(
+		() =>
+			compactIsoNodes(
+				spec.nodes,
+				spec.pipes,
+				spec.rings,
+				spec.viewBox ? "preserve" : (spec.layout ?? "auto"),
+			),
+		[spec.layout, spec.nodes, spec.pipes, spec.rings, spec.viewBox],
+	);
+
+	const sortedNodes = useMemo(
+		() => sortNodesIsometric(layoutNodes),
+		[layoutNodes],
+	);
 
 	const prismMap = useMemo(() => {
 		const map = new Map<string, PrismGeometry>();
@@ -3720,10 +3735,10 @@ function AxonMapCanvas({
 				/>
 				<text
 					x="0"
-					y="3"
+					y="3.5"
 					textAnchor="middle"
 					fontFamily={SVG_MONO_FONT}
-					fontSize="8.5"
+					fontSize="10.0"
 					fontWeight="700"
 					fill={strokeColor}
 				>
@@ -3797,9 +3812,10 @@ function AxonMapCanvas({
 									role="tab"
 									aria-selected={idx === stageIndex}
 									className="axon-step-btn"
+									title={st.label}
 									onClick={() => selectStage(idx, false)}
 								>
-									{st.label}
+									<span className="axon-step-btn-label">{st.label}</span>
 								</button>
 							))}
 						</div>
@@ -4537,10 +4553,10 @@ function AxonMapCanvas({
 													/>
 													<text
 														x={0}
-														y={3.2}
+														y={3.5}
 														textAnchor="middle"
 														fontFamily={SVG_MONO_FONT}
-														fontSize="8.5"
+														fontSize="9.8"
 														fontWeight="700"
 														letterSpacing="0.03em"
 														fill={colors.labelText}
@@ -4705,7 +4721,10 @@ function AxonMapCanvas({
 														style={{ backgroundColor: inspectedPalette.top }}
 														aria-hidden="true"
 													/>
-													<h4 className="axon-inspector-title">
+													<h4
+														className="axon-inspector-title"
+														title={inspectedNode.title}
+													>
 														{inspectedNode.title}
 													</h4>
 													{inspectedNode.badge ? (
@@ -4762,7 +4781,10 @@ function AxonMapCanvas({
 														}}
 														aria-hidden="true"
 													/>
-													<h4 className="axon-inspector-title">
+													<h4
+														className="axon-inspector-title"
+														title={inspectedRing.label}
+													>
 														{inspectedRing.label}
 													</h4>
 													<span

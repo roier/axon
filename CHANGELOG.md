@@ -4,6 +4,21 @@ All notable changes to **@roier/axon** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.14.0] — 2026-12-30
+
+### Added
+- **Smart Isometric Layout Compaction (`compactIsoNodes`, `AxonLayoutMode`)**:
+  - Added `compactIsoNodes()` in [`src/geometry.ts`](./src/geometry.ts) and `layout?: "auto" | "compact" | "preserve"` on `AxonSpec` (validated in [`src/validate.ts`](./src/validate.ts) and documented in [`axon.schema.json`](./axon.schema.json)).
+  - Automatically compacts overly-spread isometric node coordinates around their centroid when no explicit `viewBox` or concentric `rings` are set, dramatically reducing forced zoom-out while guaranteeing zero prism/badge/subtitle collisions and preserving relative topology, Painter's order, and pipe directions.
+
+### Fixed
+- **SVG Diagram Readability & Framing (`src/geometry.ts`, `src/renderPrimitives.ts`, `src/AxonMapCore.tsx`, `src/renderStaticSvg.ts`)**:
+  - Tightened default `computeAutoViewBox()` padding (`116/96` -> `64/52`) and `computeStableViewBox()` expansion margin (`28` -> `18`), and bumped SVG typography sizes for node titles (`11.2–12.8px`), subtitles (`11.0px`), badges (`9.8px`), pipe labels (`10.0px`), and zone labels (`9.8px`) so diagrams stay crisp and readable in narrower article columns.
+- **Bottom Node Inspector Dock Spacing & Long-Title Layout (`src/axon.css`, `src/AxonMapCore.tsx`)**:
+  - Replaced the rigid desktop `height: 88px` clip on `.axon-inspector-dock` with smooth auto-measured height (`min-height: 84px`, `padding: 14px 16px`), fixed the `.axon-inspector-title-group` CSS cascade override, locked `.axon-inspector-title` against host-page `h4` styles, enabled clean flex-wrap on `.axon-inspector-row` for narrow columns, and expanded `.axon-inspector-details` to 3 lines so content never sits flush or clips against top/bottom borders.
+- **Multi-Line Equal-Height Top Stepper Tabs (`src/axon.css`, `src/AxonMapCore.tsx`)**:
+  - Wrapped stage tab labels in `.axon-step-btn-label` with balanced multi-line wrapping (`-webkit-line-clamp: 2`, `white-space: normal`, `text-wrap: balance`, `title={st.label}`) inside the stretched CSS grid rail so long stage names are never clipped on both edges while every sibling button and the sliding indicator maintain identical height.
+
 ## [1.13.1] — 2026-12-26
 
 ### Added

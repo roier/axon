@@ -317,4 +317,64 @@ describe("AxonMap React SSR rendering", () => {
 		expect(stage4Html).toContain('data-status="destroyed" data-node-id="monolith"');
 		expect(stage4Html).toContain("DECOMMISSIONED");
 	});
+
+	it("renders multi-line equal-height stepper labels and compacts viewBox with readable SVG typography", () => {
+		const spec = defineAxonSpec({
+			title: "Vinyl Pipeline",
+			nodes: [
+				{ id: "a", title: "Store Feeds", subtitle: "Raw feeds", badge: "INGEST", palette: "amber", x: 0, y: 0 },
+				{ id: "b", title: "Normalizer & Guard", subtitle: "Hygiene Gate", badge: "GATE", palette: "vermilion", x: 1.6, y: 0 },
+				{ id: "c", title: "PostgreSQL 16", subtitle: "pg_trgm + pgvector", badge: "DB", palette: "cobalt", shape: "cylinder", x: 3.2, y: 0.6 },
+				{ id: "d", title: "Bun LRU + Edge", subtitle: "Cached reads", badge: "CACHE", palette: "emerald", x: 4.8, y: 0.6 },
+			],
+			pipes: [
+				{ id: "p1", from: "a", to: "b", label: "Sanitize" },
+				{ id: "p2", from: "b", to: "c", label: "Upsert" },
+				{ id: "p3", from: "c", to: "d", label: "Warm" },
+			],
+			stages: [
+				{
+					id: "s1",
+					label: "01 Dirty Scraped Feeds",
+					headline: "Stage 1",
+					summary: "Ingest stage.",
+					activeNodes: ["a", "b"],
+					activePipes: ["p1"],
+				},
+				{
+					id: "s2",
+					label: "02 Hygiene Gate & 3,395 ID Purge",
+					headline: "Stage 2",
+					summary: "Hygiene stage.",
+					activeNodes: ["a", "b", "c", "d"],
+					activePipes: ["p1", "p2", "p3"],
+				},
+			],
+		});
+
+		const autoHtml = renderToStaticMarkup(createElement(AxonMap, { spec }));
+		const preserveHtml = renderToStaticMarkup(
+			createElement(AxonMap, { spec: { ...spec, layout: "preserve" } }),
+		);
+
+		// Multi-line stepper label span + full title tooltip
+		expect(autoHtml).toContain('class="axon-step-btn-label"');
+		expect(autoHtml).toContain('title="02 Hygiene Gate &amp; 3,395 ID Purge"');
+		// Upgraded readable SVG label sizes
+		expect(autoHtml).toContain('font-size="11.0"');
+		expect(autoHtml).toContain('font-size="9.8"');
+		expect(autoHtml).toContain('font-size="10.0"');
+
+		// Auto-compacted viewBox is tighter than preserve mode
+		const extractCanvasVb = (html: string) => {
+			const svgTag = html.match(/<svg[^>]*class="axon-svg"[^>]*>/);
+			expect(svgTag).toBeTruthy();
+			const vb = svgTag![0].match(/viewBox="([^"]+)"/);
+			expect(vb).toBeTruthy();
+			return Number(vb![1].split(" ")[2]);
+		};
+		const autoW = extractCanvasVb(autoHtml);
+		const preserveW = extractCanvasVb(preserveHtml);
+		expect(autoW).toBeLessThan(preserveW);
+	});
 });

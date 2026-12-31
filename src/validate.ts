@@ -5,6 +5,7 @@ import type {
 	AxonAnimationConfig,
 	AxonAnimationPreset,
 	AxonDestroyEffect,
+	AxonLayoutMode,
 	AxonMetricTone,
 	AxonNode,
 	AxonNodeKind,
@@ -34,6 +35,7 @@ import type {
 } from "./types.js";
 
 const VALID_PROJECTIONS = new Set<AxonProjection>(["iso", "2d"]);
+const VALID_LAYOUTS = new Set<AxonLayoutMode>(["auto", "compact", "preserve"]);
 const VALID_NODE_SHAPES = new Set<AxonNodeShape>([
 	"cube",
 	"cylinder",
@@ -1368,6 +1370,19 @@ export function validateAxonSpec(raw: unknown): AxonParseResult {
 		projection = raw.projection.trim() as AxonProjection;
 	}
 
+	let layout: AxonLayoutMode | undefined;
+	if (raw.layout !== undefined) {
+		if (
+			typeof raw.layout !== "string" ||
+			!VALID_LAYOUTS.has(raw.layout.trim() as AxonLayoutMode)
+		) {
+			return {
+				error: `Invalid "layout": expected "auto", "compact", or "preserve" (received "${String(raw.layout)}").`,
+			};
+		}
+		layout = raw.layout.trim() as AxonLayoutMode;
+	}
+
 	const vbCheck = validateViewBox(raw.viewBox);
 	if (vbCheck.error) return { error: vbCheck.error };
 
@@ -1425,6 +1440,7 @@ export function validateAxonSpec(raw: unknown): AxonParseResult {
 				? raw.subtitle.trim()
 				: undefined,
 			projection,
+			layout,
 			viewBox: vbCheck.viewBox,
 			theme: themeCheck.theme,
 			animation: animCheck.animation,

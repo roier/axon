@@ -5,6 +5,7 @@ import {
 	ISO_U_DY,
 	ISO_V_DX,
 	ISO_V_DY,
+	compactIsoNodes,
 	computeAutoViewBox,
 	computeNodeObstacleRects,
 	computePipeRoute,
@@ -542,5 +543,55 @@ describe("isometric projection & geometry", () => {
 		expect(route.endSocket.side).toBe("nw");
 		expect(route.startSocket.point).toEqual(route.start);
 		expect(route.endSocket.point).toEqual(route.end);
+	});
+
+	it("compacts overly-spread isometric pipelines via compactIsoNodes() with zero overlaps", () => {
+		const spreadNodes: AxonNode[] = [
+			{ id: "feeds", title: "Store Feeds", subtitle: "Dirty Scraped Data", badge: "INGEST", palette: "amber", x: 0, y: 0 },
+			{ id: "norm", title: "Normalizer & Guard", subtitle: "3,395 ID Purge", badge: "HYGIENE GATE", palette: "vermilion", x: 1.5, y: 0 },
+			{ id: "clip", title: "CLIP ViT-B/32", subtitle: "512-dim Embeddings", badge: "EMBED", palette: "plum", x: 1.5, y: 1.4 },
+			{ id: "pg", title: "PostgreSQL 16", subtitle: "pg_trgm + pgvector", badge: "STORAGE", palette: "cobalt", shape: "cylinder", x: 3.1, y: 0.7 },
+			{ id: "lru", title: "Bun LRU + Edge", subtitle: "Cloudflare Cache", badge: "READ CACHE", palette: "emerald", x: 4.7, y: 0.7 },
+			{ id: "fleet", title: "Storefront Fleet", subtitle: "Multi-Store Reads", badge: "CLIENTS", palette: "ink", x: 6.2, y: 0.7 },
+		];
+		const pipes = [
+			{ id: "p1", from: "feeds", to: "norm" },
+			{ id: "p2", from: "norm", to: "clip" },
+			{ id: "p3", from: "norm", to: "pg" },
+			{ id: "p4", from: "pg", to: "lru" },
+			{ id: "p5", from: "lru", to: "fleet" },
+		];
+
+		const baseVb = computeAutoViewBox(spreadNodes);
+		const compacted = compactIsoNodes(spreadNodes, pipes, undefined, "auto");
+		const compactVb = computeAutoViewBox(compacted);
+
+		// Compaction meaningfully reduces viewBox width so labels stay readable
+		expect(compactVb.width).toBeLessThan(baseVb.width * 0.85);
+		expect(compactVb.height).toBeLessThan(baseVb.height);
+
+		// Preserves relative X ordering and guarantees zero obstacle intersections
+		for (let i = 1; i < spreadNodes.length; i += 1) {
+			if (spreadNodes[i].x > spreadNodes[i - 1].x) {
+				expect(compacted[i].x).toBeGreaterThan(compacted[i - 1].x);
+			}
+		}
+		const obs = compacted.map((n) =>
+			computeNodeObstacleRects(computePrismGeometry(n), 10),
+		);
+		for (let i = 0; i < obs.length; i += 1) {
+			for (let j = i + 1; j < obs.length; j += 1) {
+				for (const ra of obs[i]) {
+					for (const rb of obs[j]) {
+						expect(rectsIntersect(ra, rb)).toBe(false);
+					}
+				}
+			}
+		}
+
+		// Preserve mode returns original coordinates untouched
+		expect(compactIsoNodes(spreadNodes, pipes, undefined, "preserve")).toBe(
+			spreadNodes,
+		);
 	});
 });
